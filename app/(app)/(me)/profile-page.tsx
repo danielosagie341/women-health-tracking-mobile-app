@@ -231,7 +231,7 @@ const menuItems = [
   { title: "Edit Non-Clinical Data", icon: "notes-medical", iconType: "FontAwesome5", route: "/(app)/(me)/non-clinical-data" },
   { title: "Settings", icon: "lock", iconType: "FontAwesome5", route: "/(app)/(settings)/settings-page" },
   // { title: "Help", icon: "help-circle", iconType: "Ionicons", route: "/(app)/(me)/updateProfile" },
-  { title: "Log Out", icon: "exit-to-app", iconType: "MaterialIcons", route: "/(app)/(me)/updateProfile" },
+  { title: "Log Out", icon: "exit-to-app", iconType: "MaterialIcons", route: "/(app)/(auth)" },
 ];
 
 // Function to render icons
