@@ -2,10 +2,11 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Dimensions } from 'react-native';
 import { useUserProfile } from '@/context/profile_context';
 import { Calendar } from 'react-native-calendars';
-import { format, isSameMonth, isSameYear, parseISO } from 'date-fns';
+import { format, isSameMonth, isSameYear, parseISO, addDays } from 'date-fns'; // Added addDays
 import { FontAwesome } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import type { MonthlyPeriodRecord } from '@/sevices/monthly-period.service'; // For type clarity
 
 /**
  * CycleHistoryScreen component displays historical cycle data,
@@ -15,7 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
  * - Calendar visualization of historical period days
  * - Chronological list of past cycles
  * - Analytics on average cycle length, period length, and more
- * - Empty states for users with no history
+ * - Detailed historical analysis for a selected month, including phase breakdown.
  */
 const CycleHistoryScreen = () => {
   // State
@@ -30,11 +31,20 @@ const CycleHistoryScreen = () => {
     getMonthlyDataFromCache, 
     loadMonthlyData, 
     isHistoricalMonth,
-    isDateHistorical,
-    getDailyCycleData,
+    // isDateHistorical, // Not directly used in JSX, but logic is covered
+    // getDailyCycleData, // Not directly used in JSX
     formatDateToMonthDay,
-    userProfile
+    userProfile,
+    loadHistoricalCycleAnalysis, // New context function
+    historicalCycleAnalysis,    // New context state
+    isLoadingHistoricalAnalysis, // New context state
+    testContextProp // Added for debugging
   } = useUserProfile();
+
+  useEffect(() => {
+    console.log("CycleHistoryScreen: testContextProp from context:", testContextProp);
+  }, [testContextProp]);
+
   // Prepare calendar display parameters
   const screenWidth = Dimensions.get('window').width;
   const calendarWidth = screenWidth - 32; // Account for padding
@@ -226,14 +236,35 @@ const CycleHistoryScreen = () => {
   // Handle month press in the history list
   const handleMonthPress = async (year: number, month: number) => {
     try {
-      setIsLoading(true);
-      await loadMonthlyData(year, month);
+      setIsLoading(true); // Keep general loading for calendar/data refresh
+      // await loadMonthlyData(year, month); // loadMonthlyData doesn't return the record directly
+      
+      // Ensure the data for the month is loaded first
+      const monthCacheKey = `${year}-${month}`;
+      let currentMonthRecord = getMonthlyDataFromCache(year, month);
+      if (!currentMonthRecord) {
+        console.log(`CycleHistoryScreen: Cache miss for ${monthCacheKey}, fetching...`);
+        await loadMonthlyData(year, month); // Load it
+        currentMonthRecord = getMonthlyDataFromCache(year, month); // Try getting from cache again
+      } else {
+        console.log(`CycleHistoryScreen: Cache hit for ${monthCacheKey}`);
+      }
+
       const newDate = new Date(year, month-1, 1);
       setSelectedDate(newDate);
+
+      if (currentMonthRecord) {
+        console.log(`CycleHistoryScreen: Valid currentMonthRecord for ${year}-${month}:`, JSON.stringify(currentMonthRecord, null, 2));
+        console.log(`CycleHistoryScreen: Calling loadHistoricalCycleAnalysis for ${year}-${month}`);
+        await loadHistoricalCycleAnalysis(currentMonthRecord);
+      } else {
+        console.warn(`CycleHistoryScreen: ⚠️ Could not find month record for ${year}-${month} in cache after loading to trigger historical analysis.`);
+      }
+
     } catch (error) {
-      console.error("Failed to load month data:", error);
+      console.error("CycleHistoryScreen: Failed to load month data or historical analysis:", error);
     } finally {
-      setIsLoading(false);
+      setIsLoading(false); // General loading false
     }
   };  // Calculate analytics based on historical data (optimized)
   const analyticsData = useMemo(() => {
@@ -310,7 +341,7 @@ const CycleHistoryScreen = () => {
     return result;
   }, [monthlyDataCache.size, userProfile.cycleLength, userProfile.periodLength]); // Optimized dependencies
 
-  // Render analytics section
+  // Render analytics section (Overall Insights)
   const renderAnalytics = () => {
     return (
       <View style={styles.analyticsContainer}>
@@ -337,6 +368,102 @@ const CycleHistoryScreen = () => {
             <Text style={styles.analyticsLabel}>Total Period Days</Text>
           </View>
         </View>
+      </View>
+    );
+  };
+
+  // New: Render historical analysis for the selected month
+  const renderSelectedMonthHistoricalAnalysis = () => {
+    console.log("CycleHistoryScreen: renderSelectedMonthHistoricalAnalysis - isLoadingHistoricalAnalysis:", isLoadingHistoricalAnalysis);
+    console.log("CycleHistoryScreen: renderSelectedMonthHistoricalAnalysis - historicalCycleAnalysis:", JSON.stringify(historicalCycleAnalysis, null, 2));
+
+    if (isLoadingHistoricalAnalysis) {
+      return (
+        <View style={styles.historicalAnalysisContainer}>
+          <ActivityIndicator size="small" color="#9976A7" />
+          <Text style={styles.loaderText}>Loading historical insights...</Text>
+        </View>
+      );
+    }
+
+    if (!historicalCycleAnalysis || !historicalCycleAnalysis.selectedRecord) {
+      return null; // Or some placeholder if a month was clicked but analysis is not ready/available
+    }
+
+    const { selectedRecord, cyclesTrackedUpToSelected, averageCycleLengthUpToSelected, averagePeriodLengthUpToSelected } = historicalCycleAnalysis;
+    console.log("CycleHistoryScreen: renderSelectedMonthHistoricalAnalysis - selectedRecord for phases:", JSON.stringify(selectedRecord, null, 2));
+    
+    // Simplified phase calculation for the selected historical record
+    let phasesDisplay: React.JSX.Element | null = null;
+    if (selectedRecord.actualPeriodStartDate && selectedRecord.periodLength && selectedRecord.cycleLength) {
+      try {
+        const startDate = parseISO(selectedRecord.actualPeriodStartDate); // YYYY-MM-DD
+        const periodLength = selectedRecord.periodLength;
+        const cycleLength = selectedRecord.cycleLength;
+
+        const menstrualPhaseEnd = addDays(startDate, periodLength - 1);
+        
+        // Ovulation estimation (e.g., 14 days before cycle ends)
+        // Ensure ovulationDayInCycle is at least periodLength + 1
+        const ovulationDayInCycle = Math.max(periodLength + 1, cycleLength - 14 > 0 ? cycleLength - 14 : Math.floor(cycleLength / 2));
+        const ovulationDate = addDays(startDate, ovulationDayInCycle - 1);
+
+        const follicularPhaseStart = addDays(menstrualPhaseEnd, 1);
+        // Follicular ends day before simplified ovulation start (e.g. ovulationDate - 2 days)
+        const follicularPhaseEnd = addDays(ovulationDate, -3); 
+
+        const ovulatoryPhaseStart = addDays(ovulationDate, -2); 
+        const ovulatoryPhaseEnd = addDays(ovulationDate, 2);
+
+        const lutealPhaseStart = addDays(ovulatoryPhaseEnd, 1);
+        const lutealPhaseEnd = addDays(startDate, cycleLength - 1);
+
+        const formatDateRange = (d1: Date, d2: Date) => {
+          if (d1 > d2) return "Invalid date range"; // Basic check
+          return `${format(d1, 'MMM d')} - ${format(d2, 'MMM d')}`;
+        }
+
+        phasesDisplay = (
+          <View style={styles.phasesContainer}>
+            <Text style={styles.phaseItem}>Menstrual: {formatDateRange(startDate, menstrualPhaseEnd)}</Text>
+            {follicularPhaseStart <= follicularPhaseEnd && <Text style={styles.phaseItem}>Follicular: {formatDateRange(follicularPhaseStart, follicularPhaseEnd)}</Text>}
+            <Text style={styles.phaseItem}>Ovulatory (est.): {formatDateRange(ovulatoryPhaseStart, ovulatoryPhaseEnd)}</Text>
+            {lutealPhaseStart <= lutealPhaseEnd && <Text style={styles.phaseItem}>Luteal: {formatDateRange(lutealPhaseStart, lutealPhaseEnd)}</Text>}
+          </View>
+        );
+      } catch (e) {
+        console.error("Error calculating phases for historical record:", e);
+        phasesDisplay = <Text style={styles.errorText}>Could not calculate phase data.</Text>;
+      }
+    } else {
+      phasesDisplay = <Text style={styles.infoText}>Detailed phase data not available for this record (missing cycle/period length or start date).</Text>;
+      console.log("CycleHistoryScreen: Phase display - Detailed phase data not available because actualPeriodStartDate, periodLength, or cycleLength is missing/invalid in selectedRecord:", {
+        actualPeriodStartDate: selectedRecord.actualPeriodStartDate,
+        periodLength: selectedRecord.periodLength,
+        cycleLength: selectedRecord.cycleLength
+      });
+    }
+
+    return (
+      <View style={styles.historicalAnalysisContainer}>
+        <Text style={styles.sectionTitle}>
+          Insights for {format(new Date(selectedRecord.year, selectedRecord.month - 1, 1), 'MMMM yyyy')}
+        </Text>
+        <View style={styles.analyticsGrid}>
+          <View style={styles.analyticsCard}>
+            <Text style={styles.analyticsValue}>{cyclesTrackedUpToSelected}</Text>
+            <Text style={styles.analyticsLabel}>Cycles Tracked (Up to this)</Text>
+          </View>
+          <View style={styles.analyticsCard}>
+            <Text style={styles.analyticsValue}>{averageCycleLengthUpToSelected}</Text>
+            <Text style={styles.analyticsLabel}>Avg. Cycle (Up to this)</Text>
+          </View>
+          <View style={styles.analyticsCard}>
+            <Text style={styles.analyticsValue}>{averagePeriodLengthUpToSelected}</Text>
+            <Text style={styles.analyticsLabel}>Avg. Period (Up to this)</Text>
+          </View>
+        </View>
+        {phasesDisplay}
       </View>
     );
   };
@@ -377,7 +504,8 @@ const CycleHistoryScreen = () => {
             style={styles.scrollContainer}
             showsVerticalScrollIndicator={false}
           >
-            {/* Calendar View */}            <View style={styles.calendarContainer}>
+            {/* Calendar View */}            
+            <View style={styles.calendarContainer}>
               <Calendar
                 current={format(selectedDate, 'yyyy-MM-dd')}
                 markedDates={markedDates}
@@ -400,8 +528,11 @@ const CycleHistoryScreen = () => {
               />
             </View>
             
-            {/* Analytics Section */}
+            {/* Analytics Section (Overall) */}
             {renderAnalytics()}
+
+            {/* New: Historical Analysis for Selected Month */}
+            {renderSelectedMonthHistoricalAnalysis()}
             
             {/* Historical Cycles List */}
             <View style={styles.historyList}>
@@ -466,8 +597,9 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 24,
     fontFamily: 'Poppins-Bold',
-    marginBottom: 20,
+    marginBottom: 20, // Adjusted from 20
     color: '#333',
+    textAlign: 'center', // Center title
   },
   calendarContainer: {
     alignItems: 'center',
@@ -497,26 +629,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   analyticsValue: {
-    fontSize: 24,
-    fontFamily: 'Poppins-Bold',
-    color: '#9976A7',
+    fontSize: 24, // Increased size
+    fontFamily: 'Poppins-SemiBold', // Bolder font
+    color: '#9976A7', // Theme color
   },
   analyticsLabel: {
-    fontSize: 12,
+    fontSize: 13, // Slightly smaller
     fontFamily: 'Poppins-Regular',
-    color: '#666',
+    color: '#555', // Darker gray
     marginTop: 4,
-    textAlign: 'center',
-  },
-  historyList: {
-    marginTop: 8,
-    marginBottom: 20,
   },
   sectionTitle: {
-    fontSize: 18,
-    fontFamily: 'Poppins-Medium',
-    marginBottom: 12,
+    fontSize: 18, // Consistent size
+    fontFamily: 'Poppins-SemiBold', // Bolder
     color: '#333',
+    marginBottom: 12, // Increased margin
+    marginTop: 16, // Added top margin
+  },
+  historyList: {
+    marginTop: 10, // Adjusted from 20
   },
   historyItem: {
     flexDirection: 'row',
@@ -526,19 +657,22 @@ const styles = StyleSheet.create({
     backgroundColor: '#f8f8f8',
     borderRadius: 8,
     marginBottom: 12,
+    paddingVertical: 16, // Increased padding
+    borderBottomWidth: 1,
+    borderBottomColor: '#eee', // Lighter border
   },
   historyItemContent: {
     flex: 1,
   },
   historyMonth: {
-    fontSize: 16,
+    fontSize: 16, // Consistent size
     fontFamily: 'Poppins-Medium',
     color: '#333',
   },
   periodDates: {
-    fontSize: 14,
+    fontSize: 13, // Slightly smaller
     fontFamily: 'Poppins-Regular',
-    color: '#666',
+    color: '#777', // Lighter gray
     marginTop: 4,
   },
   emptyState: {
@@ -561,18 +695,55 @@ const styles = StyleSheet.create({
     color: '#666',
     marginTop: 8,
     textAlign: 'center',
-    paddingHorizontal: 20,
+    lineHeight: 20, // Improved readability
   },
   loaderContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    paddingVertical: 20, // Added padding
   },
   loaderText: {
+    marginTop: 10,
+    fontSize: 14, // Consistent size
+    fontFamily: 'Poppins-Regular',
+    color: '#555',
+  },
+  historicalAnalysisContainer: {
+    backgroundColor: '#f9f9f9', // Light background for the section
+    borderRadius: 10,
+    padding: 16,
+    marginVertical: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  phasesContainer: {
     marginTop: 16,
-    fontSize: 16,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#eee',
+  },
+  phaseItem: {
+    fontSize: 14,
+    fontFamily: 'Poppins-Regular',
+    color: '#444',
+    marginBottom: 6,
+  },
+  errorText: {
+    fontSize: 14,
+    fontFamily: 'Poppins-Regular',
+    color: 'red',
+    marginTop: 8,
+  },
+  infoText: {
+    fontSize: 14,
     fontFamily: 'Poppins-Regular',
     color: '#666',
+    marginTop: 8,
+    fontStyle: 'italic',
   }
 });
 

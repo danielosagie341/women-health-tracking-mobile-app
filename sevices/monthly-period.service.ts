@@ -42,12 +42,14 @@ export interface MonthlyPeriodRecord {
 }
 
 export interface PeriodPrediction {
-  nextPeriodStartDate: string;
-  nextPeriodEndDate: string;
-  fertileWindowStartDate: string;
-  fertileWindowEndDate: string;
-  ovulationDate: string;
-  predictedPeriodDays: string[]; // Added to hold all predicted period days
+   _id?: string; // Optional, if it comes from the backend
+    cycleNumber: number; 
+    nextPeriodStartDate: string;
+    nextPeriodEndDate: string;
+    ovulationDate?: string; 
+    fertileWindowStartDate?: string; 
+    fertileWindowEndDate?: string;
+    predictedPeriodDays?: string[];
 }
 
 // ====================================================================
@@ -71,6 +73,7 @@ export const logUserIdDebug = (userId: string, operation: string): void => {
 // ====================================================================
 // CORE PERIOD DATA OPERATIONS
 // ====================================================================
+  const API_BASE_URL = "https://woost-backend-server.onrender.com/api/v1";
 
 /**
  * Get a monthly period record for a specific month
@@ -418,110 +421,334 @@ export const calculatePrediction = (
   lastPeriodStartDate: string,
   cycleLength: number,
   periodLength: number,
-  numberOfPredictions: number = 2 // Added parameter with default
+  numberOfPredictions: number
 ): PeriodPrediction[] | null => {
-  console.log("🔮 calculatePrediction: Inputs - lastPeriodStartDate:", lastPeriodStartDate, "cycleLength:", cycleLength, "periodLength:", periodLength, "numberOfPredictions:", numberOfPredictions);
-
-  if (!lastPeriodStartDate || !cycleLength || !periodLength || cycleLength <= 0 || periodLength <= 0) {
-    console.warn("Invalid input for prediction calculation:", { lastPeriodStartDate, cycleLength, periodLength });
+  if (!lastPeriodStartDate || !cycleLength || cycleLength <= 0 || !periodLength || periodLength <= 0 || !numberOfPredictions || numberOfPredictions <= 0) {
+    console.warn("Invalid parameters for calculatePrediction", { lastPeriodStartDate, cycleLength, periodLength, numberOfPredictions });
     return null;
   }
 
-  try {
-    const lastStartDate = utilParseDateString(lastPeriodStartDate);
-    console.log("🔮 calculatePrediction: Parsed lastStartDate:", lastStartDate);
+  const predictions: PeriodPrediction[] = [];
+  let currentStartDate = new Date(lastPeriodStartDate + 'T00:00:00Z'); // Ensure parsing as UTC date
 
-    if (isNaN(lastStartDate.getTime())) {
-      console.warn("Invalid lastPeriodStartDate format for prediction:", lastPeriodStartDate);
+  for (let i = 0; i < numberOfPredictions; i++) {
+    const nextPeriodStartDate = new Date(currentStartDate);
+    nextPeriodStartDate.setUTCDate(currentStartDate.getUTCDate() + (i === 0 ? 0 : cycleLength)); // For the first prediction, use the current start date, then add cycleLength
+
+    const nextPeriodEndDate = new Date(nextPeriodStartDate);
+    nextPeriodEndDate.setUTCDate(nextPeriodStartDate.getUTCDate() + periodLength - 1);
+
+    // Ovulation is typically mid-cycle, around 14 days before the next period, or cycleLength/2 from start
+    // This is a simplified estimation
+    const ovulationOffset = Math.round(cycleLength / 2); // Or cycleLength - 14 for luteal phase assumption
+    const ovulationDate = new Date(nextPeriodStartDate);
+    ovulationDate.setUTCDate(nextPeriodStartDate.getUTCDate() + ovulationOffset -1); // -1 if ovulationOffset is 1-based day
+
+    const fertileWindowStartDate = new Date(ovulationDate);
+    fertileWindowStartDate.setUTCDate(ovulationDate.getUTCDate() - 5); // Example: 5 days before ovulation
+
+    const fertileWindowEndDate = new Date(ovulationDate);
+    fertileWindowEndDate.setUTCDate(ovulationDate.getUTCDate() + 1); // Example: 1 day after ovulation
+
+    const predictedPeriodDays: string[] = [];
+    for (let d = 0; d < periodLength; d++) {
+      const day = new Date(nextPeriodStartDate);
+      day.setUTCDate(nextPeriodStartDate.getUTCDate() + d);
+      predictedPeriodDays.push(formatDateToYMD(day));
+    }
+
+    predictions.push({
+      cycleNumber: i + 1, // <--- ADD cycleNumber HERE (1-based index)
+      nextPeriodStartDate: formatDateToYMD(nextPeriodStartDate),
+      nextPeriodEndDate: formatDateToYMD(nextPeriodEndDate),
+      ovulationDate: formatDateToYMD(ovulationDate),
+      fertileWindowStartDate: formatDateToYMD(fertileWindowStartDate),
+      fertileWindowEndDate: formatDateToYMD(fertileWindowEndDate),
+      predictedPeriodDays: predictedPeriodDays,
+    });
+
+    // For the next iteration, the start date is the start of the current predicted period
+    // This logic might need adjustment if `currentStartDate` should advance differently.
+    // If predictions are sequential from the *last actual period*, then:
+    // currentStartDate = new Date(nextPeriodStartDate); // This was causing issues if i=0 wasn't handled.
+    // Let's adjust currentStartDate for the *next* loop iteration based on the *current* prediction's start.
+    if (i === 0) { // After the first prediction (based on lastPeriodStartDate)
+        currentStartDate = new Date(nextPeriodStartDate); // Set base for next cycle calculation
+    } else { // For subsequent predictions
+        currentStartDate.setUTCDate(currentStartDate.getUTCDate() + cycleLength);
+    }
+    // A simpler way to manage currentStartDate for the *next* prediction:
+    // After pushing, set currentStartDate for the *next* iteration.
+    // currentStartDate = new Date(nextPeriodStartDate); // This would make each prediction start immediately after the previous one's period.
+    // The logic for advancing currentStartDate should be:
+    // currentStartDate for prediction `i` is `lastPeriodStartDate + i * cycleLength`
+    // So, for the object being pushed, its start date is `nextPeriodStartDate`.
+    // The `currentStartDate` for the *next loop* should be `nextPeriodStartDate` if we want predictions to chain directly.
+    // Or, if `lastPeriodStartDate` is the absolute anchor:
+    // currentStartDate for loop i: new Date(lastPeriodStartDate); currentStartDate.setUTCDate(currentStartDate.getUTCDate() + i * cycleLength);
+  }
+
+  return predictions;
+};
+
+// Helper function to format date to YYYY-MM-DD
+export const formatDateToYMD = (date: Date): string => {
+  const year = date.getUTCFullYear();
+  const month = (date.getUTCMonth() + 1).toString().padStart(2, '0');
+  const day = date.getUTCDate().toString().padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+// ====================================================================
+// PREDICTION DATA OPERATIONS (NEW)
+// ====================================================================
+
+// ...existing code...
+// Ensure MonthlyPeriodRecord and API_BASE_URL (if used directly) are defined/imported
+// import { MonthlyPeriodRecord } from '../types'; // Adjust path as needed
+// import { API_BASE_URL } from '../constants/api'; // Adjust path as needed
+
+// ...existing code...
+
+export const createOrUpdateMonthlyRecord = async (
+  userId: string,
+  recordData: MonthlyPeriodRecord, // recordData is of type MonthlyPeriodRecord
+  token: string
+): Promise<MonthlyPeriodRecord | null> => {
+  console.log(`🚀 SERVICE: createOrUpdateMonthlyRecord - ENTRY. Received userId: '${userId}' (type: ${typeof userId}), token: '${token ? token.substring(0, 10) + "..." : "N/A"}' (type: ${typeof token}, length: ${token ? token.length : 'N/A'}) for month ${recordData.year}-${recordData.month}`);
+
+  if (!userId || typeof userId !== 'string' || userId.trim() === '' || 
+      !token || typeof token !== 'string' || token.trim() === '') {
+    const errorMessage = "Cannot save monthly record: Missing or invalid auth token or user ID.";
+    let failureReason = "";
+    if (!userId || typeof userId !== 'string' || userId.trim() === '') {
+        failureReason += `userId is invalid (value: '${userId}', type: ${typeof userId}). `;
+    }
+    if (!token || typeof token !== 'string' || token.trim() === '') {
+        failureReason += `token is invalid (value: '${token ? token.substring(0,10)+"..." : "N/A"}', type: ${typeof token}, length: ${token ? token.length : 'N/A'}).`;
+    }
+    console.error(`❌ SERVICE: createOrUpdateMonthlyRecord - CHECK FAILED. ${failureReason} Error: ${errorMessage}`);
+    return null;
+  }
+
+  // Destructure only the properties that exist on MonthlyPeriodRecord
+  const { 
+    year, 
+    month, 
+    dailyRecords, 
+    cycleLength, 
+    periodLength, 
+    actualPeriodStartDate, 
+    actualPeriodEndDate, 
+    isHistorical, 
+    isManuallyStarted, 
+    isManuallyEnded, 
+    manualStartDate, 
+    manualEndDate 
+  } = recordData;
+
+  // If 'cycleAnalysis' and 'predictions' are intended for the payload 
+  // but are NOT part of the MonthlyPeriodRecord type, you would define them here.
+  // For example, if they come from another source or are computed:
+  // const cycleAnalysis: any = undefined; // Or some actual value
+  // const predictions: any = undefined;   // Or some actual value
+  // If you declare them as above, the payload construction below will work.
+  // If they are not needed for this specific endpoint, you can remove them from the payload.
+
+  const payload = {
+    year,
+    month,
+    dailyRecords: dailyRecords || [], // Ensure dailyRecords is an array
+    cycleLength,
+    periodLength,
+    // Map frontend names to backend names if necessary, e.g.,
+    // periodStartDate: actualPeriodStartDate, 
+    // periodEndDate: actualPeriodEndDate,
+    // Assuming backend names match for now:
+    actualPeriodStartDate,
+    actualPeriodEndDate,
+    isHistorical,
+    isManuallyStarted,
+    isManuallyEnded,
+    manualStartDate,
+    manualEndDate,
+    // The following lines will attempt to add cycleAnalysis and predictions to the payload
+    // if variables with these names are defined in this scope and are truthy.
+    // If you haven't defined `cycleAnalysis` and `predictions` variables in this function's scope
+    // after correcting the destructuring, these lines would cause a reference error.
+    // To include them, ensure they are defined. For example:
+    // ...(typeof cycleAnalysis !== 'undefined' && cycleAnalysis && { cycleAnalysis }),
+    // ...(typeof predictions !== 'undefined' && predictions && { predictions }),
+    // Or, if you are sure they will be defined (e.g. as `const cycleAnalysis = ...`), then:
+    // ...(cycleAnalysis && { cycleAnalysis }),
+    // ...(predictions && { predictions }),
+  };
+
+  try {
+    console.log(`🚀 SERVICE: createOrUpdateMonthlyRecord - Attempting to POST to ${API_BASE_URL}/api/v1/period/${userId}/monthly with payload for ${year}-${month}:`, JSON.stringify(payload, null, 2).substring(0, 500) + "...");
+    const response = await fetch(`${API_BASE_URL}/api/v1/period/${userId}/monthly`, {
+      method: "POST", // Or PUT if updating an existing one based on some logic
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const responseData = await response.json();
+
+    if (response.ok) {
+      console.log(`✅ SERVICE: createOrUpdateMonthlyRecord - Successfully saved/updated for ${year}-${month}. Response:`, responseData.data);
+      return responseData.data as MonthlyPeriodRecord;
+    } else {
+      console.error(`❌ SERVICE: createOrUpdateMonthlyRecord - Failed to save/update for ${year}-${month}. Status: ${response.status}. Response:`, responseData);
       return null;
     }
+  } catch (error: any) {
+    console.error(`❌ SERVICE: createOrUpdateMonthlyRecord - Network or other error for ${year}-${month}:`, error.message, error.stack ? error.stack.substring(0,300) : '');
+    return null;
+  }
+};
+// ...existing code...
+// ...existing code...
 
-    const predictions: PeriodPrediction[] = [];
-    let currentStartDate = lastStartDate;
+/**
+ * Save period predictions to the backend.
+ * Assumes the backend will replace existing predictions for the user.
+ */
+export const savePredictionsToBackend = async (
+  userId: string,
+  predictions: PeriodPrediction[]
+): Promise<void> => {
+  try {
+    logUserIdDebug(userId, "savePredictionsToBackend");
+    const token = await getValidatedToken("savePredictionsToBackend");
 
-    for (let i = 0; i < numberOfPredictions; i++) {
-      console.log(`🔮 calculatePrediction: Iteration ${i + 1} - currentStartDate:`, currentStartDate);
-      // Calculate next period start date
-      const nextPeriodStart = calendarAddDays(currentStartDate, cycleLength);
-      // Calculate next period end date
-      const nextPeriodEnd = calendarAddDays(nextPeriodStart, periodLength - 1);
-      const nextPeriodStartDateStr = formatDateToLocalYMD(nextPeriodStart);
-      const nextPeriodEndDateStr = formatDateToLocalYMD(nextPeriodEnd);
-      console.log(`🔮 calculatePrediction: Iteration ${i + 1} - nextPeriodStart:`, nextPeriodStart, "nextPeriodEnd:", nextPeriodEnd);
-      
-      // Populate predictedPeriodDays
-      const predictedDays: string[] = [];
-      for (let day = 0; day < periodLength; day++) {
-        predictedDays.push(formatDateToLocalYMD(calendarAddDays(nextPeriodStart, day)));
+    // The backend expects an object with a predictions field, which is an array
+    const payload = { predictions }; 
+
+    const response = await fetch(`${API_URL}/period/${userId}/predictions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload), // Send the payload object
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({ message: "Unknown error" }));
+      console.error("API error saving predictions:", response.status, errorData);
+      throw new Error(`API error: ${response.status} - ${errorData.message || "Failed to save predictions"}`);
+    }
+    console.log("🔮 Predictions saved to backend successfully for user:", userId);
+  } catch (error: any) {
+    console.error("Error saving predictions to backend:", error.message);
+    // Do not throw here to allow generateAndSavePredictions to continue with UI updates
+    // throw error; // Or re-throw if the caller should handle it
+  }
+};
+
+/**
+ * Get period predictions from the backend.
+ */
+export const getPredictionsFromBackend = async (
+  userId: string
+): Promise<PeriodPrediction[] | null> => {
+  try {
+    logUserIdDebug(userId, "getPredictionsFromBackend");
+    const token = await getValidatedToken("getPredictionsFromBackend");
+
+    const response = await fetch(`${API_URL}/period/${userId}/predictions`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    });
+
+    if (!response.ok) {
+      if (response.status === 404) {
+        console.log("No predictions found on backend for user:", userId);
+        return null; // No predictions found is not an error
       }
-      console.log(`🔮 calculatePrediction: Iteration ${i + 1} - predictedDays:`, predictedDays);
-
-      // Calculate fertile window (simplified example: 5 days before ovulation to ovulation day)
-      // Ovulation is typically ~14 days before the NEXT period, or mid-cycle.
-      // For simplicity, let's estimate ovulation as cycleLength / 2 from the start of *this* predicted cycle.
-      // A more common approach is to subtract 14 days from the *next* period's start date.
-      // Let's use: Ovulation = Next Period Start Date - 14 days (or mid-cycle if more robust logic is needed)
-      
-      // Estimate ovulation day relative to the start of the *predicted* cycle
-      // This is a common estimation: ovulation occurs around 14 days before the *next* cycle begins.
-      // So, for the *current* predicted cycle, ovulation is cycleLength - 14 days from its start.
-      // Or, if we consider the nextPeriodStart as P, ovulation is P - 14 + cycleLength (if P is start of current cycle)
-      // Let's use a simpler mid-point for now, or a fixed offset.
-      // Ovulation day: typically 12-16 days BEFORE the next period starts.
-      // If nextPeriodStart is the start of the *current* predicted period:
-      const ovulationOffset = Math.round(cycleLength - 14); // Common luteal phase length
-      const ovulationDate = calendarAddDays(nextPeriodStart, ovulationOffset); 
-      // Ensure ovulationDate isn't after periodEnd, adjust if cycle is very short.
-      // This estimation is basic. A more advanced one would be better.
-      // For this example, let's assume ovulation is roughly mid-cycle relative to the predicted period.
-      // A common estimate: ovulation is cycleLength / 2 days from the start of the period.
-      // Or, more accurately, 14 days before the *next* period.
-      // Let's use: ovulationDate = nextPeriodStart + (cycleLength / 2) - (periodLength / 2) - this is not standard.
-
-      // Standard estimation: Ovulation is ~14 days before the start of the *next* menstrual cycle.
-      // So, for the cycle starting on `nextPeriodStart`, ovulation is `nextPeriodStart` + `cycleLength` - 14.
-      // This is the ovulation for the *next* cycle.
-      // For the *current* predicted cycle (starting `nextPeriodStart`):
-      // Ovulation day is estimated as `nextPeriodStart` + (`cycleLength` - 14)
-      // This seems off. Let's use a simpler: ovulation is `cycleLength` days / 2 from `nextPeriodStart`
-      // Or, more commonly: ovulation is 14 days before the *next* period.
-      // So, if `nextPeriodStart` is the start of the *current* predicted period,
-      // the ovulation for *this* cycle is `nextPeriodStart` + (`cycleLength` - 14).
-      // This is complex. Let's use a common simplified fertile window:
-      // Fertile window: ovulationDay - 5 days to ovulationDay + 1 day
-      // Ovulation: cycleLength - 14 days from start of cycle.
-      
-      const estimatedOvulationDayInCycle = cycleLength - 14; // Day of cycle (1-indexed)
-      let ovulationDateObj = calendarAddDays(nextPeriodStart, estimatedOvulationDayInCycle -1); // -1 because calendarAddDays is 0-indexed for day addition
-      
-      // Adjust if ovulation day is before period starts or too early (e.g. cycleLength < 20)
-      if (estimatedOvulationDayInCycle < periodLength + 2) { // If ovulation is too close to period
-          ovulationDateObj = calendarAddDays(nextPeriodStart, Math.floor(cycleLength / 2)); // Fallback to mid-cycle
-      }
-
-      const ovulationDateStr = formatDateToLocalYMD(ovulationDateObj);
-      const fertileWindowStartDateStr = formatDateToLocalYMD(calendarAddDays(ovulationDateObj, -5));
-      const fertileWindowEndDateStr = formatDateToLocalYMD(calendarAddDays(ovulationDateObj, 1)); // Ovulation day + 1
-      console.log(`🔮 calculatePrediction: Iteration ${i + 1} - ovulationDate:`, ovulationDateStr, "fertileStart:", fertileWindowStartDateStr, "fertileEnd:", fertileWindowEndDateStr);
-
-      predictions.push({
-        nextPeriodStartDate: nextPeriodStartDateStr,
-        nextPeriodEndDate: nextPeriodEndDateStr,
-        fertileWindowStartDate: fertileWindowStartDateStr,
-        fertileWindowEndDate: fertileWindowEndDateStr,
-        ovulationDate: ovulationDateStr,
-        predictedPeriodDays: predictedDays,
-      });
-
-      // Update currentStartDate for the next iteration
-      currentStartDate = nextPeriodStart;
+      const errorData = await response.json().catch(() => ({ message: "Unknown error" }));
+      console.error("API error fetching predictions:", response.status, errorData);
+      throw new Error(`API error: ${response.status} - ${errorData.message || "Failed to fetch predictions"}`);
     }
 
-    console.log("🔮 calculatePrediction: Final predictionsArray:", predictions);
-    return predictions;
-
-  } catch (error) {
-    console.error("Error calculating prediction:", error);
+    const data = await response.json();
+    // Assuming the backend returns { success: true, data: PeriodPrediction[] } or similar
+    // Or if it directly returns an array: data.predictions or just data
+    if (data && data.data && Array.isArray(data.data.predictions)) {
+        return data.data.predictions as PeriodPrediction[];
+    } else if (data && Array.isArray(data.predictions)) { // If backend sends { predictions: [] }
+        return data.predictions as PeriodPrediction[];
+    } else if (Array.isArray(data)) { // If backend sends predictions array directly
+        return data as PeriodPrediction[];
+    }
+    console.warn("Predictions data from backend is not in expected format:", data);
     return null;
+  } catch (error: any) {
+    console.error("Error fetching predictions from backend:", error.message);
+    return null;
+  }
+};
+
+// ====================================================================
+// USER CYCLE SETTINGS (NEW)
+// ====================================================================
+
+interface UserCycleSettings {
+    cycleLength?: number;
+    periodLength?: number;
+    startDate?: string; // Last period start date (YYYY-MM-DD)
+}
+
+/**
+ * Update user's core cycle settings (cycleLength, periodLength, startDate)
+ * This interacts with the /api/v1/cycle-data/:userId endpoint
+ */
+export const updateUserCycleSettings = async (
+  userId: string,
+  settings: UserCycleSettings
+): Promise<any | null> => { // Return type can be more specific if backend response is known
+  try {
+    logUserIdDebug(userId, "updateUserCycleSettings");
+    const token = await getValidatedToken("updateUserCycleSettings");
+
+    // Construct payload with only the fields present in settings
+    const payload: any = {};
+    if (settings.cycleLength !== undefined) payload.cycleLength = settings.cycleLength;
+    if (settings.periodLength !== undefined) payload.periodLength = settings.periodLength;
+    // Backend expects cycleStartDate for the last period start date
+    if (settings.startDate !== undefined) payload.cycleStartDate = settings.startDate; 
+
+    if (Object.keys(payload).length === 0) {
+        console.log("No settings to update for updateUserCycleSettings.");
+        return null; // Or return current settings if needed
+    }
+
+    const response = await fetch(`${API_URL}/cycle-data/${userId}`, { // Endpoint from context
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({ message: "Unknown error" }));
+      console.error("API error updating user cycle settings:", response.status, errorData);
+      throw new Error(`API error: ${response.status} - ${errorData.message || "Failed to update cycle settings"}`);
+    }
+
+    const responseData = await response.json();
+    console.log("🔧 User cycle settings updated successfully:", responseData);
+    return responseData.data; // Assuming backend returns { success: true, data: updatedSettings }
+  } catch (error: any) {
+    console.error("Error updating user cycle settings:", error.message);
+    throw error; // Re-throw for the caller to handle
   }
 };

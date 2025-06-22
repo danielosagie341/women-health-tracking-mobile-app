@@ -12,6 +12,7 @@ import { Text, View } from "react-native";
 import { ClinicalProvider } from "@/context/clinical_context";
 import { NonClinicalProvider } from "@/context/non_clinical_context";
 import { BiochemicalProvider } from "@/context/biochemical_context";
+import '@/api/firebase_config'; 
 
 // Prevent splash screen from auto hiding
 SplashScreen.preventAutoHideAsync();

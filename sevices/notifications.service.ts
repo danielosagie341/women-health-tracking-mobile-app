@@ -1,8 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
-import * as Network from 'expo-network';
 import { Platform } from 'react-native';
+import Constants from 'expo-constants'; // Added import for Constants
+import * as Network from 'expo-network';
 
 export interface Notification {
   id: string;
@@ -143,70 +144,63 @@ export const registerForPushNotificationsAsync = async (): Promise<string | null
     console.log('📱 Device permissions status:', existingStatus);
 
     if (existingStatus !== 'granted') {
+      console.log('🤝 Requesting notification permissions...');
       const { status } = await Notifications.requestPermissionsAsync();
       finalStatus = status;
-      console.log('📱 Requested permissions, new status:', status);
+      console.log('🔑 Permissions request final status:', finalStatus);
     }
 
     if (finalStatus !== 'granted') {
-      console.warn('❌ Failed to get push token for push notification!');
+      console.warn('🚫 Notification permissions not granted. Cannot get push token.');
+      // It's good practice to inform the user or handle this state in the UI
+      // Alert.alert('Permissions Required', 'Push notification permissions are needed to receive updates. Please enable them in settings.');
       return null;
     }
 
     try {
-      console.log('🔄 Requesting Expo Push Token...');
-      
-      // Get Expo Push Token using Expo Notifications
-      const tokenData = await Notifications.getExpoPushTokenAsync({
-        projectId: '565cbec3-4ade-4319-be8b-6de5edfd9f1e', // Your Expo project ID
-      });
-      
-      token = tokenData.data;
-      
-      console.log('✅ Expo Push Token received');
-      console.log('📊 Token details:', {
-        length: token?.length,
-        type: typeof token,
-        preview: token?.substring(0, 50) + '...',
-        isExpoToken: token?.startsWith('ExponentPushToken['),
-        isValidFormat: token && token.startsWith('ExponentPushToken[') && token.endsWith(']')
-      });
+      // Access projectId from Constants
+      const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+      console.log('🆔 Using Expo Project ID for push token:', projectId);
 
-      // Validate the Expo Push Token
-      const validation = validateExpoPushToken(token);
-      console.log('🔍 Token validation result:', validation);
-
-      if (!validation.isValid) {
-        console.error('❌ Invalid Expo Push Token received:', validation.reason);
-        console.error('📊 Token details:', validation.details);
-        throw new Error(`Invalid Expo Push Token: ${validation.reason}`);
+      if (!projectId) {
+        console.error('🚨 CRITICAL: Expo Project ID is missing in app.json (extra.eas.projectId). Cannot get push token.');
+        // Alert.alert('Configuration Error', 'Push notification setup is incomplete. Project ID missing.');
+        return null;
       }
 
-      // Store the token locally
-      await AsyncStorage.setItem('expoPushToken', token);
-      
-      console.log('✅ Expo Push Token generated and stored');
-      console.log('📏 Token length:', token.length);
-      
+      console.log('📡 Requesting Expo Push Token with Project ID:', projectId);
+      const tokenData = await Notifications.getExpoPushTokenAsync({
+        projectId: projectId, 
+      });
+      token = tokenData.data;
+      console.log('✅ Expo Push Token received:', token);
+
+      // Validate the received token
+      const validation = validateExpoPushToken(token);
+      if (!validation.isValid) {
+        console.warn('⚠️ Received token is invalid:', validation.reason, validation.details);
+        // Alert.alert('Token Error', `Received an invalid push token: ${validation.reason}`);
+        return null; // Return null if token is invalid
+      }
+      console.log('👍 Token validation successful:', validation.details);
+
     } catch (error: any) {
       console.error('❌ Error getting Expo Push Token:', error);
-      console.error('📊 Error details:', {
-        message: error?.message,
-        stack: error?.stack,
-        name: error?.name
-      });
-      
-      // Fallback: Try to get stored token
-      const storedToken = await AsyncStorage.getItem('expoPushToken');
-      if (storedToken) {
-        console.log('📦 Using stored token as fallback');
-        return storedToken;
+      // Provide more context if possible
+      let errorMessage = 'Failed to get push token.';
+      if (error.message) {
+        errorMessage += ` Details: ${error.message}`;
       }
-      
-      throw error; // Re-throw to handle upstream
+      if (error.code) {
+        errorMessage += ` Code: ${error.code}`;
+      }
+      // Alert.alert('Push Token Error', errorMessage);
+      // Consider more specific error handling based on error codes if available
+      return null;
     }
   } else {
-    console.warn('⚠️ Must use physical device for Push Notifications');
+    console.warn('⚠️ Must use physical device for Push Notifications. Simulator will not receive a token.');
+    // Alert.alert('Simulator Notice', 'Push notifications are not supported on simulators. Please use a physical device.');
   }
 
   return token;

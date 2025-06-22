@@ -119,7 +119,7 @@ export const NotificationProvider: React.FC<NotificationProviderProps> = ({ chil
     
     if (!userId) {
       console.error('⚠️ No user ID available for auto-registration');
-      Alert.alert(
+      console.log(
         'Authentication Required', 
         'Please sign in again to enable automatic registration.'
       );
@@ -155,7 +155,7 @@ export const NotificationProvider: React.FC<NotificationProviderProps> = ({ chil
             needsManualStep: true,
             error: 'Invalid Expo Push Token format. Token should start with ExponentPushToken[ and end with ].'
           });
-          Alert.alert(
+          console.log(
             'Token Format Error',
             'The Expo Push Token format is invalid. Please try re-registering for notifications.'
           );
@@ -179,13 +179,13 @@ export const NotificationProvider: React.FC<NotificationProviderProps> = ({ chil
 
       if (result.success) {
         console.log(`✅ Auto-registration successful via ${result.method} method`);
-        Alert.alert(
+        console.log(
           'Success! 🎉',
           `Auto-registration completed via ${result.method} method!`
         );
       } else if (result.needsManualStep) {
         console.log(`⚠️ Auto-registration failed, manual step required:`, result.instructions);
-        Alert.alert(
+        console.log(
           'Manual Step Required',
           `Auto-registration failed. Please use manual registration method.\n\nError: ${result.error || 'Unknown error'}`
         );
@@ -197,7 +197,7 @@ export const NotificationProvider: React.FC<NotificationProviderProps> = ({ chil
         needsManualStep: true,
         error: error.message
       });
-      Alert.alert(
+      console.log(
         'Registration Failed',
         `Auto-registration encountered an error: ${error.message}`
       );

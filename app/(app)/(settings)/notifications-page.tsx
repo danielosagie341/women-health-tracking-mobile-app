@@ -318,10 +318,10 @@ const NotificationsPage = () => {
         nestedScrollEnabled={true}
       >
         {/* Compact Backend Status */}
-        <BackendNotificationStatus compact={true} />
+        {/* <BackendNotificationStatus compact={true} /> */}
 
       {/* Backend Testing Section */}
-      <View style={styles.testingSection}>
+      {/* <View style={styles.testingSection}>
         <Text style={styles.testingSectionTitle}>🧪 Backend Integration Testing</Text>
         
         <View style={styles.testButtonsRow}>
@@ -359,10 +359,10 @@ const NotificationsPage = () => {
         <Text style={styles.testingHint}>
           Test push notifications and sync with backend servers
         </Text>
-      </View>
+      </View> */}
 
       {/* Backend Status Section */}
-      <View style={styles.statusSection}>
+      {/* <View style={styles.statusSection}>
         <TouchableOpacity 
           style={styles.statusToggle}
           onPress={() => setShowBackendStatus(!showBackendStatus)}
@@ -378,10 +378,10 @@ const NotificationsPage = () => {
         {showBackendStatus && (
           <BackendNotificationStatus />
         )}
-      </View>
+      </View> */}
 
       {/* Notification Preferences Section */}
-      {notificationPreferences && (
+      {/* {notificationPreferences && (
         <View style={styles.preferencesSection}>
           <Text style={styles.preferencesSectionTitle}>⚙️ Backend Notification Preferences</Text>
           
@@ -413,10 +413,10 @@ const NotificationsPage = () => {
             </Text>
           </TouchableOpacity>
         </View>
-      )}
+      )} */}
 
       {/* Notification Preferences Section */}
-      <View style={styles.phaseSettingsSection}>
+      {/* <View style={styles.phaseSettingsSection}>
         <TouchableOpacity 
           style={styles.phaseToggle}
           onPress={() => setShowPhaseSettings(!showPhaseSettings)}
@@ -438,7 +438,7 @@ const NotificationsPage = () => {
             }}
           />
         )}
-      </View>
+      </View> */}
 
       {/* Filter Categories */}
       <ScrollView 

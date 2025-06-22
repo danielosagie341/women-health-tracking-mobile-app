@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "127973872776",
+    "firebase_url": "https://women-project-app-default-rtdb.firebaseio.com",
+    "project_id": "women-project-app",
+    "storage_bucket": "women-project-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:127973872776:android:7b681c5e6ec26b13c2fb3d",
+        "android_client_info": {
+          "package_name": "com.woostapp.womenproject"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "127973872776-7einkjuuunlrgefj9v1hvhmc74qsig4j.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA5NmlJpg7b4tc3VcVcwlUvV_3dTEChdUg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "127973872776-7einkjuuunlrgefj9v1hvhmc74qsig4j.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "127973872776-0eqr81v9edrt634rnhkqcr3ati0b74bi.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.woostapp.womenproject"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
