@@ -124,17 +124,13 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
   // Access cycle data from context
   const {
     userProfile,
-    // getCompletePeriodDataAsync, // REMOVED
-    // calculateFertilityStatus, // REMOVED
     setSelectedMonth,
     monthlyData,
     loadMonthlyData,
     isHistoricalMonth,
     getMonthlyDataFromCache,
+    getHistoricalCycleData,
     cacheVersion,
-    getMostRecentHistoricalDateForPredictions,
-    isPeriodActive, // ADDED
-    getPrediction   // ADDED
   } = useUserProfile();
 
   // Get predictions setting from global context
@@ -167,81 +163,76 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
     predictive: []
   });
 
-  // Load period data asynchronously
-  const loadPeriodData = useCallback(async () => {
-    setPeriodData(prev => ({ ...prev, isLoading: true }));
-    try {
-      const active = isPeriodActive(); 
-      let currentDayNumber = 1;
-      let daysToNextPeriod = 0;
+  // // Load period data asynchronously
+  // const loadPeriodData = useCallback(async () => {
+  //   setPeriodData(prev => ({ ...prev, isLoading: true }));
+  //   try {
+  //     const active = isPeriodActive(); 
+  //     let currentDayNumber = 1;
+  //     let daysToNextPeriod = 0;
 
-      if (active && userProfile.startDate) {
-        const today = new Date();
-        const currentPeriodStartDate = new Date(userProfile.startDate);
-        today.setHours(0, 0, 0, 0);
-        currentPeriodStartDate.setHours(0, 0, 0, 0);
+  //     if (active && userProfile.startDate) {
+  //       const today = new Date();
+  //       const currentPeriodStartDate = new Date(userProfile.startDate);
+  //       today.setHours(0, 0, 0, 0);
+  //       currentPeriodStartDate.setHours(0, 0, 0, 0);
         
-        const diffTime = today.getTime() - currentPeriodStartDate.getTime();
-        currentDayNumber = Math.floor(diffTime / (1000 * 60 * 60 * 24)) + 1;
-      }
+  //       const diffTime = today.getTime() - currentPeriodStartDate.getTime();
+  //       currentDayNumber = Math.floor(diffTime / (1000 * 60 * 60 * 24)) + 1;
+  //     }
 
-      const predictionResult = await getPrediction(); 
-      if (predictionResult && Array.isArray(predictionResult) && predictionResult.length > 0 && predictionResult[0].nextPeriodStartDate) {
-        const today = new Date();
-        const nextStartDate = new Date(predictionResult[0].nextPeriodStartDate);
-        today.setHours(0, 0, 0, 0);
-        nextStartDate.setHours(0, 0, 0, 0);
+  //     const predictionResult = await getPrediction(); 
+  //     if (predictionResult && Array.isArray(predictionResult) && predictionResult.length > 0 && predictionResult[0].nextPeriodStartDate) {
+  //       const today = new Date();
+  //       const nextStartDate = new Date(predictionResult[0].nextPeriodStartDate);
+  //       today.setHours(0, 0, 0, 0);
+  //       nextStartDate.setHours(0, 0, 0, 0);
 
-        if (nextStartDate >= today) {
-          const diffTime = nextStartDate.getTime() - today.getTime();
-          daysToNextPeriod = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-        } else {
-          daysToNextPeriod = 0; 
-        }
-      }
+  //       if (nextStartDate >= today) {
+  //         const diffTime = nextStartDate.getTime() - today.getTime();
+  //         daysToNextPeriod = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  //       } else {
+  //         daysToNextPeriod = 0; 
+  //       }
+  //     }
 
-      setPeriodData({
-        isActive: active,
-        dayNumber: currentDayNumber,
-        daysUntilNext: daysToNextPeriod,
-        isLoading: false
-      });
+  //     setPeriodData({
+  //       isActive: active,
+  //       dayNumber: currentDayNumber,
+  //       daysUntilNext: daysToNextPeriod,
+  //       isLoading: false
+  //     });
 
-    } catch (error) {
-      console.error("Error loading period data in CycleCalendarView:", error);
-      setPeriodData({
-        isActive: false,
-        dayNumber: 1,
-        daysUntilNext: 0,
-        isLoading: false
-      });
-    }
-  }, [isPeriodActive, getPrediction, userProfile.startDate, userProfile.periodLength, userProfile.cycleLength]);
-
-  // Load period data when component mounts or when userProfile changes
-  useEffect(() => {
-    loadPeriodData();
-  }, [loadPeriodData]);
+  //   } catch (error) {
+  //     console.error("Error loading period data in CycleCalendarView:", error);
+  //     setPeriodData({
+  //       isActive: false,
+  //       dayNumber: 1,
+  //       daysUntilNext: 0,
+  //       isLoading: false
+  //     });
+  //   }
+  // }, [isPeriodActive, getPrediction, userProfile.startDate, userProfile.periodLength, userProfile.cycleLength]);
 
   // Load the most recent historical date for predictions
-  useEffect(() => {
-    const loadMostRecentDate = async () => {
-      try {
-        const date = await getMostRecentHistoricalDateForPredictions();
-        setMostRecentHistoricalDate(date);
-      } catch (error) {
-        console.error("❌ CycleCalendarView error loading most recent historical date:", error);
-        setMostRecentHistoricalDate(null);
-      }
-    };
+  // useEffect(() => {
+  //   const loadMostRecentDate = async () => {
+  //     try {
+  //       const date = await getMostRecentHistoricalDateForPredictions();
+  //       setMostRecentHistoricalDate(date);
+  //     } catch (error) {
+  //       console.error("❌ CycleCalendarView error loading most recent historical date:", error);
+  //       setMostRecentHistoricalDate(null);
+  //     }
+  //   };
 
-    loadMostRecentDate();
-  }, [getMostRecentHistoricalDateForPredictions]);
+  //   loadMostRecentDate();
+  // }, [getMostRecentHistoricalDateForPredictions]);
 
   // Update context when currentDate changes
-  useEffect(() => {
-    setSelectedMonth(currentDate);
-  }, [currentDate, setSelectedMonth]);
+  // useEffect(() => {
+  //   setSelectedMonth(currentDate);
+  // }, [currentDate, setSelectedMonth]);
 
   // Load historical data when viewing past months
   useEffect(() => {
@@ -251,7 +242,7 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
     if (isHistoricalMonth(currentDate)) {
       loadMonthlyData(viewingYear, viewingMonth);
     }
-  }, [currentDate, isHistoricalMonth, loadMonthlyData, cacheVersion]);
+  }, [currentDate.getMonth(), currentDate.getFullYear(), isHistoricalMonth, loadMonthlyData, cacheVersion]);
 
   // Extract cycle data from user profile or monthly data (for any month with data)
   const viewingYear = currentDate.getFullYear();
@@ -267,25 +258,24 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
     cycleData = {
       cycleLength: cachedMonthlyData.cycleLength,
       periodLength: cachedMonthlyData.periodLength,
-      // Remove reference to non-existent averageCycleStartDate property
       startDate: cachedMonthlyData.actualPeriodStartDate 
     };
   } else {
-    cycleData = {
-      // Fix type issue by ensuring we're working with strings
-      cycleLength: typeof userProfile.cycleLength === 'number' 
-        ? userProfile.cycleLength 
-        : parseInt(String(userProfile.cycleLength).replace(" days", "") || "28", 10),
-      periodLength: typeof userProfile.periodLength === 'number'
-        ? userProfile.periodLength
-        : parseInt(String(userProfile.periodLength).replace(" days", "") || "5", 10),
-      startDate: userProfile.startDate
-    };
+  // Use the historical data calculation
+  const { cycleLength: historicalCycleLength, periodLength: historicalPeriodLength } = getHistoricalCycleData();
+  cycleData = {
+    cycleLength: historicalCycleLength,
+    periodLength: historicalPeriodLength,
+    startDate: userProfile.startDate
+  };
   }
 
   const cycleLength = cycleData.cycleLength;
   const periodLength = cycleData.periodLength;
   const cycleStartDate = cycleData.startDate ? new Date(cycleData.startDate) : null;
+  // Re-fetch cached data after potential loading
+  const refreshedCachedData = getMonthlyDataFromCache(viewingYear, viewingMonth);
+  const refreshedHasData = refreshedCachedData !== null;
 
   // Generate dates for period highlighting based on cycle data
   const generatePeriodDates = useCallback(async () => {
@@ -318,16 +308,7 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
       }
     }
 
-    // Re-fetch cached data after potential loading
-    const refreshedCachedData = getMonthlyDataFromCache(viewingYear, viewingMonth);
-    const refreshedHasData = refreshedCachedData !== null;
-
-    console.log("📊 After refresh attempt:", {
-      refreshedHasData,
-      refreshedDailyRecordsCount: refreshedCachedData?.dailyRecords?.length || 0,
-      originalHasData: hasMonthlyData
-    });
-
+  
     // First, get actual historical period days from daily records
     const historicalPeriodDays: string[] = [];
     
@@ -344,47 +325,26 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
       );
       
       // Enhanced debugging and period day detection with multiple field name support
-      console.log("🔍 FULL DAILY RECORDS ANALYSIS:");
-      refreshedCachedData.dailyRecords.forEach((record, index) => {
-        const recordDate = new Date(record.date);
-        // Check multiple possible field names for period day status with comprehensive type checking
-        const isPeriodByField = record.isPeriodDay === true || String(record.isPeriodDay) === "true";
-        const isActualPeriodDay = (record as any).actualIsPeriodDay === true || String((record as any).actualIsPeriodDay) === "true";
-        const isStoredPeriodDay = (record as any).storedIsPeriodDay === true || String((record as any).storedIsPeriodDay) === "true";
-        const isPeriodDayAlt = (record as any).period_day === true || String((record as any).period_day) === "true";
-        const isPeriodDayAlt2 = (record as any).periodDay === true || String((record as any).periodDay) === "true";
+     if (refreshedHasData && refreshedCachedData?.dailyRecords) {
+        refreshedCachedData.dailyRecords.forEach((record, index) => {
+          // Properly handle various isPeriodDay formats
+          const isPeriod = typeof record.isPeriodDay === 'boolean' ? 
+            record.isPeriodDay : 
+            typeof record.isPeriodDay === 'object' ?
+              (record.isPeriodDay as any)?.isPeriodDay === true :
+              String(record.isPeriodDay) === "true";
+          
+          if (isPeriod || record.isManualEntry) {
+            const recordDate = new Date(record.date);
+            const formattedDate = formatDateToLocalYMD(recordDate);
+            historicalPeriodDays.push(formattedDate);
+            
+            console.log(`✅ Added period day: ${formattedDate}, isPeriod: ${isPeriod}, isManualEntry: ${record.isManualEntry}`);
+          }
+        });
         
-        // Combined period check with better type safety
-        const isPeriod = isPeriodByField || isActualPeriodDay || isStoredPeriodDay || isPeriodDayAlt || isPeriodDayAlt2;
-        
-        if (isPeriod) {
-          const formattedDate = formatDateToLocalYMD(new Date(record.date));
-          historicalPeriodDays.push(formattedDate);
-          console.log("✅ Found historical period day:", formattedDate, "from record:", {
-            date: record.date,
-            isPeriodDay: record.isPeriodDay,
-            actualIsPeriodDay: (record as any).actualIsPeriodDay,
-            storedIsPeriodDay: (record as any).storedIsPeriodDay,
-            // cycleDay: record.cycleDay, // REMOVED to fix TypeScript error
-            isManualEntry: record.isManualEntry,
-            index: index,
-            detectionMethod: isPeriodByField ? 'isPeriodDay' : 
-                           isActualPeriodDay ? 'actualIsPeriodDay' :
-                           isStoredPeriodDay ? 'storedIsPeriodDay' :
-                           isPeriodDayAlt ? 'period_day' : 'periodDay'
-          });
-        }
-      });
-
-      console.log(`🗓️ Daily records validation sample (first 5):`, 
-      refreshedCachedData.dailyRecords.slice(0, 5).map(record => ({
-        date: new Date(record.date).toDateString(),
-        isPeriodDay: record.isPeriodDay,
-        isPeriodDayType: typeof record.isPeriodDay,
-        isManualEntry: record.isManualEntry,
-        allFields: Object.keys(record)
-      }))
-    );
+        console.log(`📊 Found ${historicalPeriodDays.length} historical period days after processing`);
+      }
       
       console.log("📊 Historical period days found:", historicalPeriodDays);
       console.log("🗓️ Period days for June 2025:", historicalPeriodDays.filter(date => date.startsWith('2025-06')));
@@ -439,26 +399,67 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
     cacheVersion
   ]);
 
-  // State to store period dates
-  const [periodDatesData, setPeriodDatesData] = useState<{
-    historical: string[];
-    predictive: string[];
-  }>({ historical: [], predictive: [] });
-
-  // Effect to generate period dates when dependencies change
-  useEffect(() => {
-    const updatePeriodDates = async () => {
-      try {
-        const data = await generatePeriodDates();
-        setPeriodDatesData(data);
-      } catch (error) {
-        console.error("❌ Error generating period dates:", error);
-        setPeriodDatesData({ historical: [], predictive: [] });
-      }
-    };
-
-    updatePeriodDates();
-  }, [generatePeriodDates]);
+  // Create a memoized version of periodDatesData instead of using useState and useEffect
+  // With this memoized approach:
+  const periodDatesData = useMemo(() => {
+    // A synchronous version for memoization
+    const today = new Date();
+    const currentYear = today.getFullYear();
+    const currentMonth = today.getMonth() + 1;
+    const isViewingCurrentMonth = viewingYear === currentYear && viewingMonth === currentMonth;
+    
+    // Default empty result
+    const result = { historical: [] as string[], predictive: [] as string[] };
+    
+    // Process historical data from records
+    if (refreshedCachedData?.dailyRecords) {
+      refreshedCachedData.dailyRecords.forEach(record => {
+        const isPeriod = typeof record.isPeriodDay === 'boolean' ? 
+          record.isPeriodDay : 
+          typeof record.isPeriodDay === 'object' ?
+            (record.isPeriodDay as any)?.isPeriodDay === true :
+            String(record.isPeriodDay) === "true";
+        
+        if (isPeriod || record.isManualEntry) {
+          const recordDate = new Date(record.date);
+          const formattedDate = formatDateToLocalYMD(recordDate);
+          result.historical.push(formattedDate);
+        }
+      });
+    }
+    
+    // Add predictions if enabled
+    if (isPredictionsEnabled) {
+      // Get predictions
+      const predictivePeriodData = generateSynchronizedPeriodData({
+        cachedMonthlyData: refreshedCachedData,
+        hasMonthlyData: refreshedCachedData !== null,
+        cycleLength,
+        periodLength,
+        cycleStartDate,
+        viewingYear,
+        viewingMonth,
+        isViewingHistorical,
+        isPredictionsEnabled,
+        mostRecentHistoricalDate,
+        getMonthlyDataFromCache,
+        formatDateToLocalYMD
+      });
+      result.predictive = predictivePeriodData.predictive;
+    }
+    
+    return result;
+  }, [
+    refreshedCachedData, 
+    isPredictionsEnabled,
+    cycleLength,
+    periodLength,
+    cycleStartDate,
+    viewingYear,
+    viewingMonth,
+    isViewingHistorical,
+    mostRecentHistoricalDate
+  ]);
 
   const historicalPeriodDates = periodDatesData.historical;
   const predictivePeriodDates = isPredictionsEnabled ? periodDatesData.predictive : [];
@@ -548,58 +549,11 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
     [fertilityWindows, isPredictionsEnabled]
   );
 
+  
   // Apply predictions setting to fertility data (only show for future dates when predictions are enabled)
   const filteredHighFertility = isPredictionsEnabled ? allFertilityDates : fertilityWindows.historical;
 
-  // Month view navigation handlers
-  const goToPreviousMonth = () => {
-    const prevMonth = new Date(currentDate);
-    prevMonth.setMonth(prevMonth.getMonth() - 1);
-    console.log(`🚨 NAVIGATION: goToPreviousMonth - setting date to:`, {
-      from: currentDate.toDateString(),
-      to: prevMonth.toDateString(),
-      fromMonth: currentDate.getMonth(),
-      toMonth: prevMonth.getMonth(),
-      fromMonthName: ['January', 'February', 'March', 'April', 'May', 'June', 
-                     'July', 'August', 'September', 'October', 'November', 'December'][currentDate.getMonth()],
-      toMonthName: ['January', 'February', 'March', 'April', 'May', 'June', 
-                   'July', 'August', 'September', 'October', 'November', 'December'][prevMonth.getMonth()]
-    });
-    setCurrentDate(prevMonth);
-  };
-
-  const goToNextMonth = () => {
-    const nextMonth = new Date(currentDate);
-    nextMonth.setMonth(nextMonth.getMonth() + 1);
-    console.log(`🚨 NAVIGATION: goToNextMonth - setting date to:`, {
-      from: currentDate.toDateString(),
-      to: nextMonth.toDateString(),
-      fromMonth: currentDate.getMonth(),
-      toMonth: nextMonth.getMonth(),
-      fromMonthName: ['January', 'February', 'March', 'April', 'May', 'June', 
-                     'July', 'August', 'September', 'October', 'November', 'December'][currentDate.getMonth()],
-      toMonthName: ['January', 'February', 'March', 'April', 'May', 'June', 
-                   'July', 'August', 'September', 'October', 'November', 'December'][nextMonth.getMonth()]
-    });
-    setCurrentDate(nextMonth);
-  };
-
-  // Year view navigation handlers
-  const goToPreviousYear = () => {
-    setSelectedYear(selectedYear - 1);
-  };
-
-  const goToNextYear = () => {
-    setSelectedYear(selectedYear + 1);
-  };
-
-  // Handle month selection in year view
-  const handleMonthSelect = (monthIndex: number) => {
-    const newDate = new Date(selectedYear, monthIndex, 1);
-    setCurrentDate(newDate);
-    setViewMode('month');
-  };
-
+  
   // Helper function to generate month days using the centralized utility
   const generateMonthDays = (): CalendarDay[] => {
     // Get first day of the month and number of days
@@ -702,6 +656,82 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
     return 'transparent'; // No indicator otherwise
   };
 
+  const days = useMemo(() => generateMonthDays(), [
+    currentDate, 
+    historicalPeriodDates, 
+    predictivePeriodDates, 
+    filteredHighFertility, 
+    isPredictionsEnabled
+  ]);
+
+
+  // Month view navigation handlers
+  const goToPreviousMonth = useCallback(() => {
+    const prevMonth = new Date(currentDate);
+    prevMonth.setMonth(prevMonth.getMonth() - 1);
+    setCurrentDate(prevMonth);
+  }, [currentDate]);
+
+  const goToNextMonth = useCallback(() => {
+    const nextMonth = new Date(currentDate);
+    nextMonth.setMonth(nextMonth.getMonth() + 1);
+    setCurrentDate(nextMonth);
+  }, [currentDate]);
+
+  const goToPreviousYear = useCallback(() => {
+    setSelectedYear(selectedYear - 1);
+  }, [selectedYear]);
+
+  const goToNextYear = useCallback(() => {
+    setSelectedYear(selectedYear + 1);
+  }, [selectedYear]);
+
+  const handleMonthSelect = useCallback((monthIndex: number) => {
+    const newDate = new Date(selectedYear, monthIndex, 1);
+    setCurrentDate(newDate);
+    setViewMode('month');
+  }, [selectedYear]);
+
+  
+  const renderYearView = () => {
+    return (
+      <View style={styles.yearContainer}>
+        {MONTHS.map((month, index) => {
+          const date = new Date(selectedYear, index, 1);
+          const monthHasPeriod = allPeriodDates.some(periodDate => {
+            const periodMonth = new Date(periodDate).getMonth();
+            const periodYear = new Date(periodDate).getFullYear();
+            return periodMonth === index && periodYear === selectedYear;
+          });
+
+          return (
+            <TouchableOpacity
+              key={index}
+              style={[
+                styles.monthCell,
+                monthHasPeriod && styles.periodMonth
+              ]}
+              onPress={() => handleMonthSelect(index)}
+            >
+              <Text style={[
+                styles.monthText,
+                monthHasPeriod && styles.periodMonthText
+              ]}>
+                {month}
+              </Text>
+              
+              <View style={styles.miniCalendar}>
+                {monthHasPeriod && (
+                  <FontAwesome name="circle" size={8} color={themeColors.primary} style={styles.miniCalendarDot} />
+                )}
+              </View>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    );
+  };
+
   const renderMonthView = () => {
     const days = generateMonthDays();
     
@@ -767,44 +797,22 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
     );
   };
 
-  const renderYearView = () => {
-    return (
-      <View style={styles.yearContainer}>
-        {MONTHS.map((month, index) => {
-          const date = new Date(selectedYear, index, 1);
-          const monthHasPeriod = allPeriodDates.some(periodDate => {
-            const periodMonth = new Date(periodDate).getMonth();
-            const periodYear = new Date(periodDate).getFullYear();
-            return periodMonth === index && periodYear === selectedYear;
-          });
+  // This JSX is built ONLY when dependencies change
+  const monthView = useMemo(() => renderMonthView(), [
+    days,
+    historicalPeriodDates,
+    predictivePeriodDates,
+    onDatePress,
+    themeColors
+  ]);
 
-          return (
-            <TouchableOpacity
-              key={index}
-              style={[
-                styles.monthCell,
-                monthHasPeriod && styles.periodMonth
-              ]}
-              onPress={() => handleMonthSelect(index)}
-            >
-              <Text style={[
-                styles.monthText,
-                monthHasPeriod && styles.periodMonthText
-              ]}>
-                {month}
-              </Text>
-              
-              <View style={styles.miniCalendar}>
-                {monthHasPeriod && (
-                  <FontAwesome name="circle" size={8} color={themeColors.primary} style={styles.miniCalendarDot} />
-                )}
-              </View>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    );
-  };
+  const yearView = useMemo(() => renderYearView(), [
+    MONTHS,
+    selectedYear,
+    allPeriodDates,
+    handleMonthSelect,
+    themeColors
+  ]);
 
   const formattedMonthYear = `${MONTHS[currentDate.getMonth()]} ${currentDate.getFullYear()}`;
 
@@ -845,7 +853,7 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
       </View>
       
       <View style={styles.calendarBody}>
-        {viewMode === 'month' ? renderMonthView() : renderYearView()}
+        {viewMode === 'month' ? monthView : yearView}
       </View>
 
       {/* Legend showing period and fertility information */}

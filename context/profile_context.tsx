@@ -1,6 +1,6 @@
 import React, { createContext, useState, useContext, useEffect, useCallback, useRef } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import { useAuth } from "@/context/auth_context";
 import {
   formatDateToLocalYMD,
@@ -20,11 +20,13 @@ import {
   findMostRecentHistoricalDate,
   formatDateToYMD,
   normalizePeriodDayField,
-  calculatePrediction
+  calculatePrediction,
+  filterPredictions
 } from "@/sevices/monthly-period.service";
 import { v4 as uuidv4 } from 'uuid'; // Ensure uuid is installed: npm install uuid @types/uuid
 
-
+// Import the new utilities at the top of your file
+import { calculateCyclePhases, calculateTotalCycleDays } from '@/utils/cycle-phases';
 
 
 // ====================================================================
@@ -126,6 +128,17 @@ const addDays = (date: Date, days: number): Date => {
   const result = new Date(date);
   result.setDate(result.getDate() + days);
   return result;
+};
+
+const parseNumberOrDefault = (value: any, defaultValue: number = 0): number => {
+    if (typeof value === 'number' && !isNaN(value)) {
+        return value;
+    }
+    if (typeof value === 'string') {
+        const parsed = parseFloat(value);
+        return !isNaN(parsed) ? parsed : defaultValue;
+    }
+    return defaultValue;
 };
 
 const formatToStartOfDayUTCString = (date: Date): string => {
@@ -370,7 +383,8 @@ export interface Notification {
     currentCycleDetails: CycleDetails;
     isLoadingCurrentCycleDetails: boolean; // <-- Add this
     calculateCurrentCycleDetails: () => Promise<void>;
-  //
+    getHistoricalCycleData: () => { cycleLength: number, periodLength: number };
+  
     getMostRecentHistoricalDateForPredictions: () => Promise<string | null>;
 
     // Debugging
@@ -425,6 +439,49 @@ const [isLoadingHistoricalAnalysis, setIsLoadingHistoricalAnalysis] = useState<b
   description?: string;
 }
 
+
+const [lastDailyCheck, setLastDailyCheck] = useState<string | null>(null);
+
+useEffect(() => {
+  // Force refresh of most recent historical date when component mounts
+  const refreshMostRecentDate = async () => {
+    console.log("🔄 Calendar View mounted - refreshing most recent historical date");
+    const updatedDate = await getMostRecentHistoricalDateForPredictions();
+    console.log(`📅 Most recent historical date: ${updatedDate || 'none found'}`);
+    
+    if (updatedDate) {
+      // Force cycle details refresh if needed
+      calculateCurrentCycleDetails();
+    }
+  };
+  
+  refreshMostRecentDate();
+}, []);
+
+
+useEffect(() => {
+  // Function to check if we need to run daily update
+  const checkIfDailyUpdateNeeded = async () => {
+    const today = formatDateToLocalYMD(new Date());
+    
+    // Only run if we haven't checked today
+    if (lastDailyCheck !== today) {
+      console.log("📆 Running daily update of historical period data");
+      await getMostRecentHistoricalDateForPredictions();
+      setLastDailyCheck(today);
+    }
+  };
+  
+  // Check immediately when app starts
+  checkIfDailyUpdateNeeded();
+  
+  // Set a timer to check every hour while app is running
+  // This ensures it will run once per day even if app stays open
+  const intervalId = setInterval(checkIfDailyUpdateNeeded, 60 * 60 * 1000);
+  
+  return () => clearInterval(intervalId);
+}, [lastDailyCheck]);
+
 interface CycleDetails {
   currentCycleStartDate?: string; // ISO date string
   currentCycleEndDate?: string;   // ISO date string (actual or predicted)
@@ -470,47 +527,85 @@ interface CycleDetails {
     // Ensure isPredictionsEnabled is derived correctly, e.g., from userProfile
   const isPredictionsEnabled = userProfile.isPredictionsEnabled ?? false;
 
+  // Add this near your other useEffects
+  useEffect(() => {
+    // Function to handle app coming to foreground
+    const handleAppStateChange = (nextAppState: string) => {
+      if (nextAppState === 'active') {
+        // App has come to the foreground
+        console.log("📱 App resumed - checking for updated period data");
+        getMostRecentHistoricalDateForPredictions();
+      }
+    };
+
+    // Modern API returns a subscription object
+    const subscription = AppState.addEventListener('change', handleAppStateChange);
+    
+    return () => {
+      // Call remove() on the subscription instead of using removeEventListener
+      subscription.remove();
+    };
+  }, []);
+
   const calculateCurrentCycleDetails = async (): Promise<void> => {
     if (isProcessingCycleCalcsRef.current) {
       console.log("🔄 calculateCurrentCycleDetails: Calculation already in progress. Skipping.");
       return;
     }
-    // Ensure userProfile and its critical properties are available
-    if (!userProfile?.startDate || !userProfile.cycleLength || userProfile.cycleLength <=0 || !userProfile.periodLength || userProfile.periodLength <= 0) {
-      console.log("🔄 calculateCurrentCycleDetails: Insufficient or invalid profile data (startDate, cycleLength, periodLength) to calculate cycle details.", {
-        startDate: userProfile?.startDate,
-        cycleLength: userProfile?.cycleLength,
-        periodLength: userProfile?.periodLength,
-      });
-      setCurrentCycleDetails({}); // Reset or set to a default empty state
-      setIsLoadingCurrentCycleDetails(false); // Ensure loading is false if we exit early
-      return;
-    }
-
-    console.log("🔄 calculateCurrentCycleDetails: Starting calculation with profile:", userProfile);
+    
+    console.log("🔄 calculateCurrentCycleDetails: Starting calculation");
     isProcessingCycleCalcsRef.current = true;
     setIsLoadingCurrentCycleDetails(true);
 
     try {
-      const today = new Date(); // Current local date, calculations should ideally be UTC consistent
-      const todayUTC = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
-
-
-      const lastPeriodStartDateString = userProfile.startDate;
-      const lastPeriodStartDate = parseDateStringToUTCDate(lastPeriodStartDateString); // Ensure this helper handles your date string format
+      // FIRST get most recent historical date from records
+      const mostRecentStartDate = await getMostRecentHistoricalDateForPredictions();
       
-      if (isNaN(lastPeriodStartDate.getTime())) {
-        console.warn("🔄 calculateCurrentCycleDetails: Invalid last period start date from profile:", lastPeriodStartDateString);
-        setCurrentCycleDetails({});
-        // No finally here, it's handled by the outer try/finally
-        return; // Exit if date is invalid
+      if (!mostRecentStartDate) {
+        console.log("❌ No historical data found for cycle calculations");
+        setCurrentCycleDetails({}); // Empty state or appropriate fallback
+        return;
+      }
+      
+      // Format dates properly, always use the HISTORICAL date as lastPeriodStartDate
+      const lastPeriodStartDateString = mostRecentStartDate;
+      const lastPeriodStartDate = parseDateStringToUTCDate(lastPeriodStartDateString);
+      
+      console.log(`✅ Using historical start date: ${lastPeriodStartDateString}`);
+      
+      // Get historical cycle and period lengths
+      const { cycleLength: historicalCycleLength, periodLength: historicalPeriodLength } = getHistoricalCycleData();
+      
+      // Calculate phases and total days using the phase-based approach
+      const phases = calculateCyclePhases(historicalCycleLength, historicalPeriodLength);
+      const totalCycleDays = calculateTotalCycleDays(phases);
+      
+      console.log(`📊 Phase-based calculation: total=${totalCycleDays}, historical=${historicalCycleLength}`);
+      
+      // Use the calculated cycle length from phases
+      const cycleLength = totalCycleDays;
+      const periodLength = historicalPeriodLength;
+      
+      // Ensure we have valid cycle and period lengths
+      if (!cycleLength || cycleLength <= 0 || !periodLength || periodLength <= 0) {
+        console.log("🔄 calculateCurrentCycleDetails: Invalid calculated cycle/period data", {
+          cycleLength,
+          periodLength,
+        });
+        
+        // Fall back to profile data if historical/calculated data is invalid
+        if (!userProfile?.cycleLength || userProfile.cycleLength <= 0 || 
+            !userProfile?.periodLength || userProfile.periodLength <= 0) {
+          console.log("🔄 calculateCurrentCycleDetails: Invalid profile data too, cannot calculate");
+          setCurrentCycleDetails({});
+          return;
+        }
       }
 
-      const cycleLength = userProfile.cycleLength;
-      const periodLength = userProfile.periodLength;
+      const today = new Date(); 
+      const todayUTC = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
 
       // Calculate current day of the cycle
-      // Difference in milliseconds, then convert to days. Add 1 because day 1 is the start date itself.
       const diffTime = todayUTC.getTime() - lastPeriodStartDate.getTime();
       let currentDayOfCycle = Math.floor(diffTime / (1000 * 60 * 60 * 24)) + 1;
       
@@ -519,68 +614,51 @@ interface CycleDetails {
       let currentCycleEndDate = formatDateToYMD(addDays(lastPeriodStartDate, cycleLength - 1));
 
       // Adjust currentDayOfCycle and related details if 'today' has moved past the current cycle's end
-      // This is a simplified rollover. A robust system might look for the next logged period or use predictions.
       if (currentDayOfCycle > cycleLength) {
         // Attempt to find the most recent cycle start date based on predictions if available
-        // This part assumes predictions are sorted and the first one is the next immediate cycle
         const firstPredictionStartDate = predictions.find(p => p.type === 'period_start')?.date;
         if (firstPredictionStartDate) {
-            const predictedCycleStartDate = parseDateStringToUTCDate(firstPredictionStartDate);
-            if (!isNaN(predictedCycleStartDate.getTime()) && todayUTC >= predictedCycleStartDate) {
-                // If today is on or after a predicted new cycle start, recalculate based on that
-                currentCycleStartDate = firstPredictionStartDate;
-                const newDiffTime = todayUTC.getTime() - predictedCycleStartDate.getTime();
-                currentDayOfCycle = Math.floor(newDiffTime / (1000 * 60 * 60 * 24)) + 1;
-                currentCycleEndDate = formatDateToYMD(addDays(predictedCycleStartDate, cycleLength - 1));
-                console.log(`🔄 calculateCurrentCycleDetails: Rolled over to predicted cycle starting ${currentCycleStartDate}. New day: ${currentDayOfCycle}`);
-            } else {
-                 // Still in the old cycle according to predictions or predictions are in the future
-                 console.warn(`🔄 calculateCurrentCycleDetails: Day ${currentDayOfCycle} exceeds cycle length ${cycleLength}, but no suitable prediction found or prediction is future. Phase might be inaccurate.`);
-                 // Keep currentDayOfCycle as is, or cap it, or mark phase as unknown. Capping for now.
-                 // currentDayOfCycle = cycleLength; // Or handle as 'post-cycle'
-            }
+          const predictedCycleStartDate = parseDateStringToUTCDate(firstPredictionStartDate);
+          if (!isNaN(predictedCycleStartDate.getTime()) && todayUTC >= predictedCycleStartDate) {
+            // If today is on or after a predicted new cycle start, recalculate based on that
+            currentCycleStartDate = firstPredictionStartDate;
+            const newDiffTime = todayUTC.getTime() - predictedCycleStartDate.getTime();
+            currentDayOfCycle = Math.floor(newDiffTime / (1000 * 60 * 60 * 24)) + 1;
+            currentCycleEndDate = formatDateToYMD(addDays(predictedCycleStartDate, cycleLength - 1));
+            console.log(`🔄 calculateCurrentCycleDetails: Rolled over to predicted cycle starting ${currentCycleStartDate}. New day: ${currentDayOfCycle}`);
+          } else {
+            console.warn(`🔄 calculateCurrentCycleDetails: Day ${currentDayOfCycle} exceeds cycle length ${cycleLength}, but no suitable prediction found or prediction is future. Phase might be inaccurate.`);
+          }
         } else {
-            console.warn(`🔄 calculateCurrentCycleDetails: Day ${currentDayOfCycle} exceeds cycle length ${cycleLength}, and no predictions available for rollover. Phase might be inaccurate.`);
-            // currentDayOfCycle = cycleLength; // Cap or handle
+          console.warn(`🔄 calculateCurrentCycleDetails: Day ${currentDayOfCycle} exceeds cycle length ${cycleLength}, and no predictions available for rollover. Phase might be inaccurate.`);
         }
       }
-      
+        
       if (currentDayOfCycle < 1) {
         console.warn(`🔄 calculateCurrentCycleDetails: Calculated day ${currentDayOfCycle} is before the cycle start date ${currentCycleStartDate}. Phase will be 'unknown'.`);
         currentPhase = 'unknown';
-        currentDayOfCycle = 0; // Or 0, or handle as pre-cycle
+        currentDayOfCycle = 0; // Or handle as pre-cycle
       } else if (currentDayOfCycle >= 1 && currentDayOfCycle <= periodLength) {
         currentPhase = 'menstrual';
       } else if (currentDayOfCycle > periodLength) {
-        // Approximate ovulation day (e.g., 14 days before next cycle, or mid-cycle)
-        // For simplicity, let's use a common estimation: cycleLength - 14 for ovulation day
-        // Or, if predictions are available, use the predicted ovulation day.
+        // Approximate ovulation day (cycleLength - 14 from start)
         let estimatedOvulationDayInCycle = cycleLength - 14; // Common fixed luteal phase assumption
-        if (estimatedOvulationDayInCycle <= periodLength) estimatedOvulationDayInCycle = periodLength + 1; // Ensure it's after period
+        if (estimatedOvulationDayInCycle <= periodLength) estimatedOvulationDayInCycle = periodLength + 1;
 
-        // Follicular phase: After period, before ovulation window
-        // Ovulation window: Few days around ovulation
-        // Luteal phase: After ovulation window, before next period
-        
-        // More refined phase calculation:
-        // Ovulation typically occurs about 12-16 days BEFORE the next period starts.
-        // Let's assume a 5-day fertile window: Ovulation day +/- 2 days (simplified)
-        // Or, more commonly: Ovulation day and 5 days before it.
-        const ovulationStartOffset = Math.max(periodLength + 1, estimatedOvulationDayInCycle - 2); // Start of ovulatory phase approx.
-        const ovulationEndOffset = Math.min(cycleLength -1 , estimatedOvulationDayInCycle + 2); // End of ovulatory phase approx.
+        // More refined phase calculation
+        const ovulationStartOffset = Math.max(periodLength + 1, estimatedOvulationDayInCycle - 2);
+        const ovulationEndOffset = Math.min(cycleLength - 1, estimatedOvulationDayInCycle + 2);
 
-        if (currentDayOfCycle <= ovulationStartOffset -1) {
-            currentPhase = 'follicular';
+        if (currentDayOfCycle <= ovulationStartOffset - 1) {
+          currentPhase = 'follicular';
         } else if (currentDayOfCycle >= ovulationStartOffset && currentDayOfCycle <= ovulationEndOffset) {
-            currentPhase = 'ovulatory';
+          currentPhase = 'ovulatory';
         } else if (currentDayOfCycle > ovulationEndOffset && currentDayOfCycle <= cycleLength) {
-            currentPhase = 'luteal';
+          currentPhase = 'luteal';
         } else if (currentDayOfCycle > cycleLength) {
-            // This case implies the cycle has completed, and we are waiting for the next one.
-            // Or if rollover logic above didn't catch it.
-            currentPhase = 'unknown'; // Or 'post-luteal' / 'inter-menstrual'
-            console.warn(`🔄 calculateCurrentCycleDetails: Day ${currentDayOfCycle} is beyond cycle length ${cycleLength} after adjustments. Phase set to unknown.`);
-            currentDayOfCycle = 0; // Day is not applicable if beyond cycle
+          currentPhase = 'unknown';
+          console.warn(`🔄 calculateCurrentCycleDetails: Day ${currentDayOfCycle} is beyond cycle length ${cycleLength} after adjustments. Phase set to unknown.`);
+          currentDayOfCycle = 0; // Day is not applicable if beyond cycle
         }
       } else {
         currentPhase = 'unknown'; // Should not happen if currentDayOfCycle < 1 is caught
@@ -594,72 +672,68 @@ interface CycleDetails {
       let fertileWindowEnd: string | undefined = undefined;
 
       if (predictions && predictions.length > 0) {
-        // Assuming predictions are sorted by date or we find the relevant ones
         // Find the *next* period start prediction relative to today or current cycle start
         const relevantPeriodStartPrediction = predictions.find(p => {
-            if (p.type === 'period_start') {
-                const pDate = parseDateStringToUTCDate(p.date);
-                // Find the first predicted start date that is on or after the current cycle's start date
-                return !isNaN(pDate.getTime()) && pDate >= parseDateStringToUTCDate(currentCycleStartDate);
-            }
-            return false;
+          if (p.type === 'period_start') {
+            const pDate = parseDateStringToUTCDate(p.date);
+            // Find the first predicted start date that is on or after the current cycle's start date
+            return !isNaN(pDate.getTime()) && pDate >= parseDateStringToUTCDate(currentCycleStartDate);
+          }
+          return false;
         });
+        
         if(relevantPeriodStartPrediction) {
-            predictedNextPeriodStartDate = relevantPeriodStartPrediction.date;
-            // Find corresponding period end, ovulation, fertile window for this predicted cycle
-            // This assumes your PredictionData structure or related logic can link these.
-            // For simplicity, let's look for predictions around this predictedNextPeriodStartDate.
-            const nextCycleStartDate = parseDateStringToUTCDate(predictedNextPeriodStartDate);
-            if (!isNaN(nextCycleStartDate.getTime())) {
-                const nextCycleEndDate = addDays(nextCycleStartDate, periodLength -1);
-                predictedNextPeriodEndDate = formatDateToYMD(nextCycleEndDate);
+          predictedNextPeriodStartDate = relevantPeriodStartPrediction.date;
+          // Find corresponding period end, ovulation, fertile window for this predicted cycle
+          const nextCycleStartDate = parseDateStringToUTCDate(predictedNextPeriodStartDate);
+          if (!isNaN(nextCycleStartDate.getTime())) {
+            const nextCycleEndDate = addDays(nextCycleStartDate, periodLength - 1);
+            predictedNextPeriodEndDate = formatDateToYMD(nextCycleEndDate);
 
-                // Find ovulation and fertile window predictions that are closest to this predicted cycle
-                // This is a simplified search. A better way would be if PeriodPrediction objects (from service)
-                // were stored and contained all related dates for a single predicted cycle.
-                const ovulationPrediction = predictions.find(p => 
-                    p.type === 'ovulation' && 
-                    parseDateStringToUTCDate(p.date) >= nextCycleStartDate &&
-                    parseDateStringToUTCDate(p.date) < addDays(nextCycleStartDate, cycleLength)
-                );
-                estimatedOvulationDate = ovulationPrediction?.date;
+            // Find ovulation and fertile window predictions
+            const ovulationPrediction = predictions.find(p => 
+              p.type === 'ovulation' && 
+              parseDateStringToUTCDate(p.date) >= nextCycleStartDate &&
+              parseDateStringToUTCDate(p.date) < addDays(nextCycleStartDate, cycleLength)
+            );
+            estimatedOvulationDate = ovulationPrediction?.date;
 
-                const fertileStartPrediction = predictions.find(p => 
-                    p.type === 'fertile_window_start' &&
-                    parseDateStringToUTCDate(p.date) >= nextCycleStartDate &&
-                    parseDateStringToUTCDate(p.date) < addDays(nextCycleStartDate, cycleLength)
-                );
-                fertileWindowStart = fertileStartPrediction?.date;
-                
-                const fertileEndPrediction = predictions.find(p => 
-                    p.type === 'fertile_window_end' &&
-                    parseDateStringToUTCDate(p.date) >= nextCycleStartDate &&
-                    parseDateStringToUTCDate(p.date) < addDays(nextCycleStartDate, cycleLength)
-                );
-                fertileWindowEnd = fertileEndPrediction?.date;
-            }
+            const fertileStartPrediction = predictions.find(p => 
+              p.type === 'fertile_window_start' &&
+              parseDateStringToUTCDate(p.date) >= nextCycleStartDate &&
+              parseDateStringToUTCDate(p.date) < addDays(nextCycleStartDate, cycleLength)
+            );
+            fertileWindowStart = fertileStartPrediction?.date;
+            
+            const fertileEndPrediction = predictions.find(p => 
+              p.type === 'fertile_window_end' &&
+              parseDateStringToUTCDate(p.date) >= nextCycleStartDate &&
+              parseDateStringToUTCDate(p.date) < addDays(nextCycleStartDate, cycleLength)
+            );
+            fertileWindowEnd = fertileEndPrediction?.date;
+          }
         }
       }
 
       // Fallback for ovulation and fertile window if not found in predictions
       if (!estimatedOvulationDate && currentDayOfCycle) {
-          const baseDateForFallback = parseDateStringToUTCDate(currentCycleStartDate);
-          if(!isNaN(baseDateForFallback.getTime())) {
-            // Ovulation typically 14 days before end of cycle (cycleLength - 14 from start)
-            const fallbackOvulationDay = cycleLength - 14;
-            if (fallbackOvulationDay > 0) {
-                 estimatedOvulationDate = formatDateToYMD(addDays(baseDateForFallback, fallbackOvulationDay -1));
-            }
+        const baseDateForFallback = parseDateStringToUTCDate(currentCycleStartDate);
+        if(!isNaN(baseDateForFallback.getTime())) {
+          // Ovulation typically 14 days before end of cycle
+          const fallbackOvulationDay = cycleLength - 14;
+          if (fallbackOvulationDay > 0) {
+            estimatedOvulationDate = formatDateToYMD(addDays(baseDateForFallback, fallbackOvulationDay - 1));
           }
+        }
       }
+      
       if (!fertileWindowStart && estimatedOvulationDate) {
-          const ovDate = parseDateStringToUTCDate(estimatedOvulationDate);
-          if(!isNaN(ovDate.getTime())){
-            fertileWindowStart = formatDateToYMD(addDays(ovDate, -5)); // 5 days before ovulation
-            fertileWindowEnd = formatDateToYMD(addDays(ovDate, 1));    // Ovulation day + 1
-          }
+        const ovDate = parseDateStringToUTCDate(estimatedOvulationDate);
+        if(!isNaN(ovDate.getTime())){
+          fertileWindowStart = formatDateToYMD(addDays(ovDate, -5)); // 5 days before ovulation
+          fertileWindowEnd = formatDateToYMD(addDays(ovDate, 1));    // Ovulation day + 1
+        }
       }
-
 
       const newCycleDetails: CycleDetails = {
         currentCycleStartDate: currentCycleStartDate,
@@ -669,10 +743,13 @@ interface CycleDetails {
         estimatedOvulationDate: estimatedOvulationDate,
         fertileWindowStart: fertileWindowStart,
         fertileWindowEnd: fertileWindowEnd,
-        currentCycleLength: cycleLength, // From profile
-        averageCycleLength: userProfile.cycleLength, // Assuming current is average for now
-        currentPeriodLength: periodLength, // From profile
-        averagePeriodLength: userProfile.periodLength, // Assuming current is average
+        
+        // Use the phase-based values:
+        currentCycleLength: cycleLength,
+        averageCycleLength: cycleLength,
+        currentPeriodLength: periodLength,
+        averagePeriodLength: periodLength,
+        
         currentDayOfCycle: currentDayOfCycle,
         currentPhase: currentPhase,
       };
@@ -772,6 +849,73 @@ const transformPeriodPredictionsToPredictionData = (
 };
 
 
+const getHistoricalCycleData = (): { cycleLength: number, periodLength: number } => {
+  const defaultCycleLength = userProfile?.cycleLength || 28;
+  const defaultPeriodLength = userProfile?.periodLength || 5;
+  
+  try {
+    // Get all monthly records and sort by date (most recent first)
+    const records = Array.from(monthlyDataCache.values())
+      // Only include records that have an actualPeriodStartDate
+      .filter(record => record && record.actualPeriodStartDate !== undefined && record.actualPeriodStartDate !== null)
+      .sort((a, b) => {
+        // Sort by year and month, most recent first
+        const dateA = new Date(a.year, a.month - 1);
+        const dateB = new Date(b.year, b.month - 1);
+        return dateB.getTime() - dateA.getTime();
+      });
+    
+    if (records.length === 0) {
+      console.log("📊 No historical records found, using defaults");
+      return { cycleLength: defaultCycleLength, periodLength: defaultPeriodLength };
+    }
+
+    // 1. Get most recent period length
+    let recentPeriodLength = defaultPeriodLength;
+    for (const record of records) {
+      if (record.periodLength && record.periodLength > 0) {
+        recentPeriodLength = record.periodLength;
+        console.log(`📊 Found recent period length: ${recentPeriodLength} days`);
+        break;
+      }
+    }
+
+    // 2. Calculate cycle length from last two period start dates
+     let calculatedCycleLength = defaultCycleLength;
+    
+    // Make sure we have at least 2 records with start dates
+    if (records.length >= 2 && records[0].actualPeriodStartDate && records[1].actualPeriodStartDate) {
+      // Type safety: We've already filtered out records without actualPeriodStartDate
+      const mostRecentDate = new Date(records[0].actualPeriodStartDate);
+      const secondMostRecentDate = new Date(records[1].actualPeriodStartDate);
+      
+      if (!isNaN(mostRecentDate.getTime()) && !isNaN(secondMostRecentDate.getTime())) {
+        // Calculate days between (most recent minus previous)
+        const diffTime = mostRecentDate.getTime() - secondMostRecentDate.getTime();
+        calculatedCycleLength = Math.round(diffTime / (1000 * 60 * 60 * 24));
+        
+        // Sanity check: ensure cycle length is reasonable (typically 21-45 days)
+        if (calculatedCycleLength < 21 || calculatedCycleLength > 45) {
+          console.log(`⚠️ Calculated cycle length (${calculatedCycleLength} days) outside normal range, using profile default`);
+          calculatedCycleLength = defaultCycleLength;
+        } else {
+          console.log(`📊 Calculated cycle length from history: ${calculatedCycleLength} days`);
+        }
+      }
+    } else {
+      console.log("📊 Not enough historical data to calculate cycle length, using default");
+    }
+    
+    return { 
+      cycleLength: calculatedCycleLength, 
+      periodLength: recentPeriodLength 
+    };
+  } catch (error) {
+    console.error("❌ Error calculating historical cycle data:", error);
+    return { cycleLength: defaultCycleLength, periodLength: defaultPeriodLength };
+  }
+};
+
 const generateAndSavePredictions = async (
     // latestMonthlyRecords: MonthlyPeriodRecord[], // This parameter might be unused if relying on getMostRecentHistoricalDateForPredictions
     profile: UserProfile // Assuming profile is of type UserProfile
@@ -855,6 +999,63 @@ const generateAndSavePredictions = async (
       setUserProfile(prevProfile => ({ ...prevProfile, isPredictionsEnabled: !enabled }));
     }
   };
+
+  const updatePredictions = async (): Promise<void> => {
+    if (!user?._id || !userProfile?.isPredictionsEnabled) {
+      console.log("⚠️ Predictions disabled or user not available");
+      setPredictions([]);
+      return;
+    }
+
+    try {
+      const mostRecentStartDate = await getMostRecentHistoricalDateForPredictions();
+      if (!mostRecentStartDate) {
+        console.log("❌ No last period start date found for predictions");
+        setPredictions([]);
+        return;
+      }
+
+      // Default to common values if profile data is invalid
+      const cycleLength = userProfile.cycleLength > 0 ? userProfile.cycleLength : 28;
+      const periodLength = userProfile.periodLength > 0 ? userProfile.periodLength : 5;
+      
+      // Generate 6 predictions (more than needed, will be filtered)
+      const calculatedPredictions = calculatePrediction(
+        mostRecentStartDate,
+        cycleLength,
+        periodLength,
+        6 // Generate extra so we have enough after filtering
+      );
+      
+      if (!calculatedPredictions) {
+        console.log("❌ Failed to calculate predictions");
+        setPredictions([]);
+        return;
+      }
+      
+      // Apply our new filter to limit predictions to future and two months ahead
+      const filteredPredictions = filterPredictions(calculatedPredictions);
+      console.log(`📅 Generated ${calculatedPredictions.length} predictions, filtered to ${filteredPredictions.length}`);
+      
+      // Save filtered predictions to backend
+      if (filteredPredictions.length > 0) {
+        try {
+          await savePredictionsToBackend(filteredPredictions);
+        } catch (error) {
+          console.error("Failed to save predictions to backend:", error);
+          // Continue with UI update even if backend save fails
+        }
+      }
+      
+      // Transform to UI format and update state
+      const predictionDataArray = transformPeriodPredictionsToPredictionData(filteredPredictions);
+      setPredictions(predictionDataArray);
+      
+    } catch (error) {
+      console.error("❌ Error updating predictions:", error);
+      setPredictions([]);
+    }
+};
 
   // ====================================================================
   // PROFILE DATA MANAGEMENT
@@ -1568,8 +1769,8 @@ const saveMonthlyRecordToBackend = async (recordToSave: MonthlyPeriodRecord): Pr
 
         // Monthly aggregated data (matching Postman structure)
         monthlyData: {
-            weight: userProfile.weight || null,
-            height: userProfile.height || null,
+            weight: parseNumberOrDefault(userProfile.weight, 0),
+            height: parseNumberOrDefault(userProfile.height, 0),
             avgMood: avgMood,
             totalPads: totalPads
         },
@@ -1724,6 +1925,11 @@ const saveMonthlyRecordToBackend = async (recordToSave: MonthlyPeriodRecord): Pr
       }
 
       const savedRecord = await saveMonthlyRecordToBackend(monthRecord);
+      // After saving, refresh most recent date
+      const latestDate = await getMostRecentHistoricalDateForPredictions();
+      console.log(`📅 Refreshed most recent period date after save: ${latestDate}`);
+
+
       if (savedRecord) {
         // saveMonthlyRecordToBackend already updates the main cache.
         // We need to ensure the local 'monthlyData' state for the selected month is also updated.
@@ -1888,105 +2094,106 @@ const saveMonthlyRecordToBackend = async (recordToSave: MonthlyPeriodRecord): Pr
   };
 
   const confirmPeriodOccurred = async (startDate: Date, endDate: Date): Promise<boolean> => {
-    console.log(`🚀 CONTEXT: confirmPeriodOccurred called with startDate: ${startDate.toISOString()}, endDate: ${endDate.toISOString()}, periodLength: ${userProfile?.periodLength}`);
-    if (!user?._id) {
-      console.error("❌ CONTEXT: confirmPeriodOccurred - User ID not found. Cannot confirm period.");
-      return false;
+  console.log(`🔮 CONTEXT: confirmPeriodOccurred called with startDate: ${startDate.toISOString()}, endDate: ${endDate.toISOString()}, periodLength: ${userProfile?.periodLength}`);
+
+  // Validation checks...
+  if (!user?._id) {
+    console.error("❌ CONTEXT: confirmPeriodOccurred - User ID not found. Cannot confirm period.");
+    return false;
+  }
+
+  // More validation...
+
+  // Group dates by year-month
+  const datesToLog = getDatesInRange(startDate, endDate);
+  const datesByMonth: Record<string, Date[]> = {};
+
+  for (const date of datesToLog) {
+    const yearMonth = `${date.getFullYear()}-${date.getMonth() + 1}`;
+    if (!datesByMonth[yearMonth]) {
+      datesByMonth[yearMonth] = [];
     }
-    const userId = user._id;
-    if (!user?._id) {
-      Alert.alert("Error", "User not authenticated.");
-      return false;
-    }
-    if (startDate > new Date() || endDate > new Date() && !__DEV__) {
-        Alert.alert("Invalid Date", "Cannot confirm period for future dates.");
-        return false;
-    }
-    if (endDate < startDate) {
-        Alert.alert("Invalid Range", "End date cannot be before start date.");
-        return false;
-    }
+    datesByMonth[yearMonth].push(date);
+  }
 
-    const datesToLog = getDatesInRange(startDate, endDate);
-    let allSavesSuccessful = true;
+  let allSavesSuccessful = true;
 
-    for (const date of datesToLog) {
-      // Pass numberOfPads as 0 explicitly if not provided, though saveDailyCycleData handles default
-      const success = await saveDailyCycleData(date, { isPeriodDay: true, numberOfPads: 0, isManualEntry: true });
-      if (!success) {
-        allSavesSuccessful = false;
-        console.warn(`Failed to save period day for ${formatDateToLocalYMD(date)} during confirmPeriodOccurred`);
-      }
-    }
-
-    if (!allSavesSuccessful && datesToLog.length > 0) {
-        Alert.alert("Partial Success", "Some period days could not be saved. Please check your connection and try again.");
-    }
-
-    const affectedMonths = new Set<string>();
-    datesToLog.forEach(d => affectedMonths.add(`${d.getFullYear()}-${d.getMonth() + 1}`));
-
-    for (const monthYearStr of affectedMonths) {
-        const [yearStr, monthStr] = monthYearStr.split('-');
-        const year = parseInt(yearStr);
-        const month = parseInt(monthStr);
-
-        let monthRecord = await getMonthlyData(year, month); // Will get sanitized data
-        if (monthRecord) {
-            if (monthRecord.isHistorical === undefined) {
-                 monthRecord.isHistorical = isDateHistorical(new Date(year, month - 1, 1));
-            }
-
-            const confirmedStartDateStr = formatDateToLocalYMD(startDate);
-            const confirmedEndDateStr = formatDateToLocalYMD(endDate);
-
-            const monthStartDateObj = new Date(year, month - 1, 1);
-            const monthEndDateObj = new Date(year, month, 0); // Last day of the month
-
-            if (startDate >= monthStartDateObj && startDate <= monthEndDateObj) { // Overall start is in this month
-                monthRecord.isManuallyStarted = true;
-                monthRecord.manualStartDate = confirmedStartDateStr;
-            }
-            if (endDate >= monthStartDateObj && endDate <= monthEndDateObj) { // Overall end is in this month
-                monthRecord.isManuallyEnded = true;
-                monthRecord.manualEndDate = confirmedEndDateStr;
-            }
-            
-            const periodDaysInThisMonth = monthRecord.dailyRecords.filter(dr => 
-                (normalizePeriodDayField(dr.isPeriodDay) as unknown as boolean) && // Changed to '(...) as unknown as boolean'
-                dr.date.startsWith(`${year}-${String(month).padStart(2,'0')}`)
-            );
-             if (periodDaysInThisMonth.length > 0) {
-                monthRecord.actualPeriodStartDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(periodDaysInThisMonth[0].date));
-                monthRecord.actualPeriodEndDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(periodDaysInThisMonth[periodDaysInThisMonth.length - 1].date));
-            } else {
-                 monthRecord.actualPeriodStartDate = undefined;
-                 monthRecord.actualPeriodEndDate = undefined;
-            }
-
-            const saved = await saveMonthlyRecordToBackend(monthRecord); 
-            if (!saved) {
-                allSavesSuccessful = false; 
-                console.warn(`Failed to update flags for month ${year}-${month} during confirmPeriodOccurred`);
-            } else {
-                 if (selectedMonth.getFullYear() === year && selectedMonth.getMonth() + 1 === month) {
-                    setMonthlyData(saved);
-                }
-            }
-        } else {
-            allSavesSuccessful = false;
-            console.warn(`Could not fetch monthRecord for ${year}-${month} during confirmPeriodOccurred finalization.`);
-        }
+  // Process each month's data in a single operation
+  for (const [yearMonthKey, datesInMonth] of Object.entries(datesByMonth)) {
+    const [yearStr, monthStr] = yearMonthKey.split('-');
+    const year = parseInt(yearStr);
+    const month = parseInt(monthStr);
+    
+    // Get or create monthly record
+    let monthRecord = await getMonthlyData(year, month);
+    if (!monthRecord) {
+      monthRecord = {
+        userId: user._id,
+        year: year,
+        month: month,
+        cycleLength: userProfile.cycleLength || 28,
+        periodLength: userProfile.periodLength || 5,
+        dailyRecords: [],
+        isHistorical: isDateHistorical(new Date(year, month - 1, 1)),
+      };
     }
     
-    if (allSavesSuccessful && datesToLog.length > 0) {
-        Alert.alert("Success", "Period days confirmed and saved.");
-    } else if (!allSavesSuccessful && datesToLog.length > 0) {
-        Alert.alert("Error", "There was an issue saving some of the period information. Please try again or check individual days.");
+    // Prepare all period days for this month
+    const newPeriodDaysInMonth = datesInMonth.map(date => ({
+      date: new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0)).toISOString(),
+      isPeriodDay: true,
+      symptoms: [],
+      mood: "neutral",
+      notes: "",
+      numberOfPads: 0,
+      isManualEntry: true
+    }));
+    
+    // Create a map of existing daily records for easy lookup
+    const existingDailyRecordsMap = new Map();
+    monthRecord.dailyRecords.forEach(record => {
+      existingDailyRecordsMap.set(record.date, record);
+    });
+    
+    // Merge new period days with existing records
+    for (const newDay of newPeriodDaysInMonth) {
+      if (existingDailyRecordsMap.has(newDay.date)) {
+        // Update existing record
+        const existingRecord = existingDailyRecordsMap.get(newDay.date);
+        existingRecord.isPeriodDay = true;
+        existingRecord.isManualEntry = true;
+      } else {
+        // Add new record
+        monthRecord.dailyRecords.push(newDay);
+      }
     }
-    return allSavesSuccessful;
-  };
+    
+    // Update period start/end dates based on actual period days
+    const allPeriodDays = monthRecord.dailyRecords.filter(dr => 
+      normalizePeriodDayField(dr.isPeriodDay) as unknown as boolean
+    ).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    
+    if (allPeriodDays.length > 0) {
+      monthRecord.actualPeriodStartDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(allPeriodDays[0].date));
+      monthRecord.actualPeriodEndDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(allPeriodDays[allPeriodDays.length - 1].date));
+    }
+    
+    // Save the entire monthly record in one call
+    const saved = await saveMonthlyRecordToBackend(monthRecord);
+    if (!saved) {
+      allSavesSuccessful = false;
+      console.warn(`Failed to save monthly record for ${year}-${month} during confirmPeriodOccurred`);
+    }
+  }
 
+  if (allSavesSuccessful && datesToLog.length > 0) {
+      Alert.alert("Success", "Period days confirmed and saved.");
+    } else if (!allSavesSuccessful && datesToLog.length > 0) {
+      Alert.alert("Error", "There was an issue saving some of the period information. Please try again or check individual days.");
+    }
+
+  return allSavesSuccessful;
+  };
 
   // ====================================================================
   // PREDICTIONS AND CYCLE STATUS
@@ -2208,85 +2415,75 @@ const saveMonthlyRecordToBackend = async (recordToSave: MonthlyPeriodRecord): Pr
     }
   }; 
 
-  const getPrediction = async (): Promise<PeriodPrediction[] | null> => { // Return type updated to PeriodPrediction[]
-    if (!user?._id || !userProfile.startDate) {
-      console.log("User ID or start date missing, cannot calculate prediction.");
-      setPredictions([]); // Clear predictions if inputs are missing
-      return null;
-    }
-
-    if (!userProfile.isPredictionsEnabled) {
-      console.log("🔮 Predictions are disabled by the user.");
-      setPredictions([]); // Clear predictions if disabled
+  const getPrediction = async (): Promise<PeriodPrediction[] | null> => {
+    if (!user?._id || !userProfile.isPredictionsEnabled) {
+      console.log("🔮 User ID missing or predictions disabled");
+      setPredictions([]);
       return null;
     }
 
     try {
-      const mostRecentStartDateString = await getMostRecentHistoricalDateForPredictions();
-      console.log("🔮 getPrediction: mostRecentStartDateString:", mostRecentStartDateString); // Added log
-
-      if (!mostRecentStartDateString) {
-        console.log("No valid last period start date found for predictions.");
-        setPredictions([]); // Clear predictions if no valid start date
+      const mostRecentStartDate = await getMostRecentHistoricalDateForPredictions();
+      if (!mostRecentStartDate) {
+        console.log("❌ No historical period start date found");
+        setPredictions([]);
         return null;
       }
 
-      const cycleLength = Number(userProfile.cycleLength) || 28; // Default if not set
-
-      // Determine periodLength with the new priority
-      const currentDate = new Date();
-      const currentYear = currentDate.getFullYear();
-      const currentMonth = currentDate.getMonth() + 1; // 1-based month
-      const DEFAULT_PERIOD_LENGTH = 5;
-
-      const currentMonthlyData = getMonthlyDataFromCache(currentYear, currentMonth);
+      console.log(`🔍 Using most recent period start: ${mostRecentStartDate}`);
       
-      const periodLength = 
-        currentMonthlyData?.periodLength ??
-        userProfile.periodLength ??
-        DEFAULT_PERIOD_LENGTH;
+      // Use profile data with fallbacks
+      const cycleLength = userProfile.cycleLength > 0 ? userProfile.cycleLength : 28;
+      const { periodLength: historicalPeriodLength } = getHistoricalCycleData();
+      const periodLength = historicalPeriodLength > 0 ? historicalPeriodLength : 
+        (userProfile.periodLength > 0 ? userProfile.periodLength : 5);
 
-      console.log("🔮 getPrediction: cycleLength:", cycleLength, "periodLength:", periodLength); // Added log
-
-      if (cycleLength <= 0 || periodLength <= 0) {
-        console.warn("Invalid cycle or period length for prediction:", { cycleLength, periodLength });
-        return null;
-      }
-      
-      // Call the updated calculatePrediction from the service, expecting an array
-      const predictionsArray = calculatePrediction(
-        mostRecentStartDateString,
+      // Generate more predictions than needed (will be filtered)
+      const calculatedPredictions = calculatePrediction(
+        mostRecentStartDate,
         cycleLength,
         periodLength,
-        2 // Generate 2 predictions
+        6 // Generate extra to ensure we have enough after filtering
       );
-
-      // After generating predictionsArray:
-    if (predictionsArray && predictionsArray.length > 0) {
-      console.log(`🔮 Generated ${predictionsArray.length} predictions:`, predictionsArray);
-      const predictionDataForState: PredictionData[] = transformPeriodPredictionsToPredictionData(predictionsArray);
-      setPredictions(predictionDataForState); // <-- ADD THIS LINE TO UPDATE STATE
-      await savePredictionsToBackend(predictionsArray); // Fire and forget, or handle promise if needed
-      return predictionsArray;
-    }
-
-      if (!predictionsArray || predictionsArray.length === 0) {
-        console.log("No predictions could be calculated.");
-        setPredictions([]); // Clear predictions if none calculated
+      
+      if (!calculatedPredictions || calculatedPredictions.length === 0) {
+        console.log("❌ No predictions could be calculated");
+        setPredictions([]);
         return null;
       }
       
-      // This part might be redundant if the above block handles it, but ensures state is set.
-        await savePredictionsToBackend(predictionsArray);  // <-- ENSURE STATE IS UPDATED
-      console.log(`🔮 Generated ${predictionsArray.length} predictions:`, predictionsArray);
-      return predictionsArray;
-
+      // Apply time-based filtering: future dates only and max 2 months ahead
+      const filteredPredictions = filterPredictions(calculatedPredictions);
+      
+      console.log(`📅 Generated ${calculatedPredictions.length} predictions, filtered to ${filteredPredictions.length} (future dates within 2 months)`);
+      
+      if (filteredPredictions.length > 0) {
+        // Convert predictions to format needed for UI
+        const predictionDataForState = transformPeriodPredictionsToPredictionData(filteredPredictions);
+        setPredictions(predictionDataForState);
+        
+        // Save filtered predictions to backend (non-blocking)
+        try {
+          await savePredictionsToBackend(filteredPredictions);
+          console.log("✅ Predictions saved to backend successfully");
+        } catch (saveError) {
+          console.error("❌ Failed to save predictions to backend:", saveError);
+          // Continue execution - UI will still show predictions
+        }
+        
+        return filteredPredictions;
+      } else {
+        console.log("⚠️ No predictions remain after filtering");
+        setPredictions([]);
+        return null;
+      }
     } catch (error) {
-      console.error("Error in getPrediction:", error);
-      setPredictions([]); // Clear predictions on error
+      console.error("❌ Error calculating predictions:", error);
+      setPredictions([]);
       return null;
     }
   };
+
 
   // ====================================================================
   // HISTORICAL DATA CHECKS
@@ -2470,69 +2667,90 @@ const saveMonthlyRecordToBackend = async (recordToSave: MonthlyPeriodRecord): Pr
   );
 
   const getMostRecentHistoricalDateForPredictions = async (): Promise<string | null> => {
-    if (!user?._id) return null;
+    if (!user?._id) {
+      console.log("⚠️ getMostRecentHistoricalDateForPredictions: No user ID available");
+      return null;
+    }
+    
     try {
-      // Prioritize userProfile.startDate as it's meant to be the last known period start
-      if (userProfile.startDate) {
-        const startDateObj = parseDateString(userProfile.startDate);
-        if (!isNaN(startDateObj.getTime()) && startDateObj <= new Date()) {
-            return formatDateToLocalYMD(startDateObj); // Return in YYYY-MM-DD
+      // ALWAYS check records FIRST for the most accurate data
+      console.log("🔍 Fetching period records to find most recent historical date");
+      const allRecords = await getMonthlyPeriodRecords(user._id);
+      
+      if (allRecords && allRecords.length > 0) {
+        const mostRecentFromRecords = findMostRecentHistoricalDate(allRecords);
+        
+        if (mostRecentFromRecords) {
+          console.log(`✅ Found recent period start from records: ${mostRecentFromRecords}`);
+          
+          // Auto-update profile if the date is different
+          if (userProfile.startDate !== mostRecentFromRecords) {
+            console.log(`🔄 Updating profile startDate: ${userProfile.startDate} → ${mostRecentFromRecords}`);
+            // Only update in memory - consider saving to backend if needed
+            setUserProfile(prev => ({ ...prev, startDate: mostRecentFromRecords }));
+          }
+          
+          return mostRecentFromRecords;
         }
       }
-      // Fallback to fetching all records if userProfile.startDate is not reliable
-      const allRecords = await getMonthlyPeriodRecords(user._id);
-      if (!allRecords || allRecords.length === 0) return null;
       
-      return findMostRecentHistoricalDate(allRecords); // This service fn should return YYYY-MM-DD or null
+      // ONLY fallback to userProfile.startDate if no records found
+      if (userProfile.startDate) {
+        console.log(`⚠️ No historical records found, falling back to profile startDate: ${userProfile.startDate}`);
+        const startDateObj = parseDateString(userProfile.startDate);
+        if (!isNaN(startDateObj.getTime()) && startDateObj <= new Date()) {
+          return formatDateToLocalYMD(startDateObj);
+        }
+      }
+      
+      console.log("❌ No valid historical period data found in records or profile");
+      return null;
     } catch (error) {
-      console.error("Error getting most recent historical date:", error);
+      console.error("❌ Error getting most recent historical date:", error);
       return null;
     }
   };
-
   
 
   const loadCycleData = async (): Promise<void> => {
-    if (isProcessingCycleCalcsRef.current) { // <-- ADD MUTEX CHECK
-      console.log("🔄 Cycle calculation already in progress, skipping.");
+    if (isProcessingCycleCalcsRef.current) {
+      console.log("🔄 Cycle calculation already in progress, skipping");
       return;
     }
-    isProcessingCycleCalcsRef.current = true; // <-- SET MUTEX
+    
+    isProcessingCycleCalcsRef.current = true;
+    setIsLoadingProfile(true);
 
     try {
       if (!user?._id) {
         console.log("⚠️ Cannot load cycle data - no user ID");
-        // isProcessingCycleCalcsRef.current = false; // Release mutex if returning early - handled in finally
         return;
       }
-      // Optionally, set a more specific loading state if you have one
-      // e.g., setIsLoadingCycleDetails(true); 
-      setIsLoadingProfile(true); // Using existing loading state for now
 
       console.log("🔄 Loading cycle data for home page...");
-      await getPrediction(); // Call the new getPrediction (which now sets 'predictions' state)
       
+      // First load monthly data for current month
       const today = new Date();
       const currentYear = today.getFullYear();
-      const currentMonth = today.getMonth() + 1; // JavaScript months are 0-indexed
+      const currentMonth = today.getMonth() + 1;
       
-      // Ensure data for the current month is loaded or refreshed
-      // This will use the cache or fetch from the backend as needed
-      await getMonthlyData(currentYear, currentMonth); 
+      await getMonthlyData(currentYear, currentMonth);
       
-      // Potentially update other states or trigger re-renders if necessary
-      setCacheVersion(prev => prev + 1); // Increment to reflect potential data changes
-      console.log("✅ Cycle data loaded successfully for home page.");
-
-    } catch (errorCaught: any) { // Catch specific errors
-      console.error("❌ Failed to load cycle data for home page:", errorCaught);
-      // Optionally, set an error state in the context to inform the UI
-      // setErrorState(errorCaught.message || "Failed to load cycle data.");
+      // Then calculate predictions based on updated data
+      await getPrediction();
+      
+      // Calculate current cycle details
+      await calculateCurrentCycleDetails();
+      
+      // Update cache version to trigger UI updates
+      setCacheVersion(prev => prev + 1);
+      
+      console.log("✅ Cycle data loaded successfully");
+    } catch (error) {
+      console.error("❌ Failed to load cycle data:", error);
     } finally {
-      // Optionally, reset the specific loading state
-      // e.g., setIsLoadingCycleDetails(false);
-      setIsLoadingProfile(false); // Reset the loading state
-      isProcessingCycleCalcsRef.current = false; // <-- RELEASE MUTEX
+      setIsLoadingProfile(false);
+      isProcessingCycleCalcsRef.current = false;
     }
   };
 
@@ -2596,7 +2814,7 @@ const saveMonthlyRecordToBackend = async (recordToSave: MonthlyPeriodRecord): Pr
     markAllNotificationsAsRead,
     deleteNotification,
     deleteAllNotifications,
-
+    getHistoricalCycleData,
     historicalCycleAnalysis,
     isLoadingHistoricalAnalysis,
     loadHistoricalCycleAnalysis,

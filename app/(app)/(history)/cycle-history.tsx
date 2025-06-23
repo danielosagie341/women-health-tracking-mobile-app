@@ -6,7 +6,8 @@ import { format, isSameMonth, isSameYear, parseISO, addDays } from 'date-fns'; /
 import { FontAwesome } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { MonthlyPeriodRecord } from '@/sevices/monthly-period.service'; // For type clarity
+import Svg, { Circle } from 'react-native-svg';
+import type {   DailyCycleData, } from '@/sevices/monthly-period.service'; // For type clarity
 
 /**
  * CycleHistoryScreen component displays historical cycle data,
@@ -48,6 +49,10 @@ const CycleHistoryScreen = () => {
   // Prepare calendar display parameters
   const screenWidth = Dimensions.get('window').width;
   const calendarWidth = screenWidth - 32; // Account for padding
+
+  interface ExtendedDailyCycleData extends DailyCycleData {
+    normalizedDate?: string;
+  }
 
   // Load additional historical data in background (non-blocking)
   const loadAdditionalHistoricalData = async (currentYear: number, currentMonth: number) => {
@@ -122,7 +127,9 @@ const CycleHistoryScreen = () => {
     if (!isLoading) {
       generateMarkedDates();
     }
-  }, [selectedDate]);
+  }, [selectedDate, monthlyDataCache]);
+
+
     // Generate history months based on cache data
   const generateHistoryMonths = () => {
     // Get unique months from cache
@@ -177,96 +184,169 @@ const CycleHistoryScreen = () => {
     
     setHistoryMonths(months);
   };
-  // Generate marked dates for the calendar based on period days
-  const generateMarkedDates = () => {
-    if (!selectedDate) return;
-    
-    const marked: Record<string, any> = {};
-    const year = selectedDate.getFullYear();
-    const month = selectedDate.getMonth() + 1; // 1-based
-    
-    // Get monthly data for selected month
-    const monthData = getMonthlyDataFromCache(year, month);
-    
-    // Mark period days in the calendar using enhanced period detection
+
+
+// Then improve the generateMarkedDates function:
+const generateMarkedDates = () => {
+  if (!selectedDate) return;
+  
+  const marked: Record<string, any> = {};
+  const year = selectedDate.getFullYear();
+  const month = selectedDate.getMonth() + 1; // 1-based
+  
+  // Get monthly data for selected month
+  const monthData = getMonthlyDataFromCache(year, month);
+  
+  console.log(`🗓️ Generating marks for ${year}-${month}, data found:`, !!monthData);
+  
+  // Mark period days in the calendar using enhanced period detection
     if (monthData?.dailyRecords) {
       const uniquePeriodDates = new Set<string>();
       
-      monthData.dailyRecords.forEach(record => {
-        const isPeriodDay = record.isPeriodDay === true || 
-                           (record as any).actualIsPeriodDay === true || 
-                           (record as any).storedIsPeriodDay === true ||
-                           (record as any).period_day === true ||
-                           (record as any).periodDay === true;
-        
-        if (isPeriodDay && record.date) {
-          try {
-            const dateObj = parseISO(record.date);
-            const dateStr = format(dateObj, 'yyyy-MM-dd');
-            
-            // Only mark unique dates to avoid duplicates
-            if (!uniquePeriodDates.has(dateStr)) {
-              uniquePeriodDates.add(dateStr);
-              marked[dateStr] = {
-                selected: true,
-                selectedColor: '#9976A7', // Primary purple
-                marked: true,
-                dotColor: '#9976A7'
-              };
-            }
-          } catch (e) {
-            console.warn("Invalid date format:", record.date);
-          }
-        }
-      });
+      // First, ensure all dates are in proper format before processing
+      const normalizedRecords = monthData.dailyRecords.map(record => {
+    try {
+      const dateStr = record.date.split('T')[0]; // Extract YYYY-MM-DD part
+      return {
+        ...record,
+        normalizedDate: dateStr,
+      } as ExtendedDailyCycleData; // Cast to extended type
+    } catch (e) {
+      console.warn("Invalid date format in record:", record.date);
+      return record as ExtendedDailyCycleData; // Cast to extended type
     }
+    });
     
-    // Mark today
-    const todayStr = format(new Date(), 'yyyy-MM-dd');
-    if (!marked[todayStr]) {
-      marked[todayStr] = {
+    normalizedRecords.forEach(record => {
+      // More robust period day detection
+      const isPeriodDay = 
+        record.isPeriodDay === true || 
+        String(record.isPeriodDay) === 'true' ||
+        record.isManualEntry === true ||
+        (record as any).actualIsPeriodDay === true || 
+        (record as any).storedIsPeriodDay === true ||
+        (record as any).period_day === true ||
+        (record as any).periodDay === true;
+      
+      if (isPeriodDay && record.normalizedDate) {
+        // Only mark unique dates to avoid duplicates
+        if (!uniquePeriodDates.has(record.normalizedDate)) {
+          uniquePeriodDates.add(record.normalizedDate);
+          marked[record.normalizedDate] = {
+            selected: true,
+            selectedColor: '#9976A7', // Primary purple
+            marked: true,
+            dotColor: '#9976A7'
+          };
+          console.log(`✅ Marked period day: ${record.normalizedDate}`);
+        }
+      }
+    });
+    
+    console.log(`🔍 Found and marked ${uniquePeriodDates.size} period days`);
+  } else {
+    console.log(`❌ No data found for ${year}-${month} to mark calendar dates`);
+  }
+  
+  // Add special handling for months that don't have a record yet but should have period days
+  if (monthData?.actualPeriodStartDate) {
+    const startDateStr = (monthData.actualPeriodStartDate).split('T')[0];
+    
+    // Mark the period days based on startDate and period length
+    const periodLength = monthData.periodLength || 5;
+    const startDate = new Date(startDateStr);
+    
+    for (let i = 0; i < periodLength; i++) {
+      const periodDay = new Date(startDate);
+      periodDay.setDate(startDate.getDate() + i);
+      const dayStr = format(periodDay, 'yyyy-MM-dd');
+      
+      marked[dayStr] = {
         selected: true,
-        selectedColor: '#4B9CD3' // Blue for today
+        selectedColor: '#9976A7',
+        marked: true,
+        dotColor: '#9976A7'
       };
     }
+  }
+  
+  // Mark today
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+  if (!marked[todayStr]) {
+    marked[todayStr] = {
+      selected: true,
+      selectedColor: '#4B9CD3' // Blue for today
+    };
+  }
+  
+  setMarkedDates(marked);
+};
+
+// Also update handleMonthPress to wait for data loading
+const handleMonthPress = async (year: number, month: number) => {
+  try {
+    setIsLoading(true);
     
-    setMarkedDates(marked);
-  };
+    await loadMonthlyData(year, month);
+    
+    // Wait a brief moment for data to fully propagate to cache
+    await new Promise(resolve => setTimeout(resolve, 50));
+    
+    const newDate = new Date(year, month-1, 1);
+    setSelectedDate(newDate);
+    
+    // Explicitly call generateMarkedDates after data is loaded
+    generateMarkedDates();
+    
+    setIsLoading(false);
+  } catch (error) {
+    console.error("Failed to load historical month data:", error);
+    setIsLoading(false);
+  }
+};
 
-  // Handle month press in the history list
-  const handleMonthPress = async (year: number, month: number) => {
-    try {
-      setIsLoading(true); // Keep general loading for calendar/data refresh
-      // await loadMonthlyData(year, month); // loadMonthlyData doesn't return the record directly
-      
-      // Ensure the data for the month is loaded first
-      const monthCacheKey = `${year}-${month}`;
-      let currentMonthRecord = getMonthlyDataFromCache(year, month);
-      if (!currentMonthRecord) {
-        console.log(`CycleHistoryScreen: Cache miss for ${monthCacheKey}, fetching...`);
-        await loadMonthlyData(year, month); // Load it
-        currentMonthRecord = getMonthlyDataFromCache(year, month); // Try getting from cache again
-      } else {
-        console.log(`CycleHistoryScreen: Cache hit for ${monthCacheKey}`);
-      }
+  // Add this component inside CycleHistoryScreen before the return statement
+// Copy the CircularProgress component from CyclePhasesView
+const CircularProgress: React.FC<{
+  progress: number;
+  color: string;
+  size: number;
+  strokeWidth: number;
+}> = ({ progress, color, size, strokeWidth }) => {
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDasharray = circumference;
+  const strokeDashoffset = circumference - (progress * circumference);
 
-      const newDate = new Date(year, month-1, 1);
-      setSelectedDate(newDate);
+  return (
+    <Svg width={size} height={size} style={{ position: 'absolute' }}>
+      {/* Background circle */}
+      <Circle
+        cx={size / 2}
+        cy={size / 2}
+        r={radius}
+        stroke={color}
+        strokeWidth={strokeWidth}
+        fill="transparent"
+        opacity={0.2}
+      />
+      {/* Progress circle */}
+      <Circle
+        cx={size / 2}
+        cy={size / 2}
+        r={radius}
+        stroke={color}
+        strokeWidth={strokeWidth}
+        fill="transparent"
+        strokeDasharray={strokeDasharray}
+        strokeDashoffset={strokeDashoffset}
+        strokeLinecap="round"
+        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+      />
+    </Svg>
+  );
+};
 
-      if (currentMonthRecord) {
-        console.log(`CycleHistoryScreen: Valid currentMonthRecord for ${year}-${month}:`, JSON.stringify(currentMonthRecord, null, 2));
-        console.log(`CycleHistoryScreen: Calling loadHistoricalCycleAnalysis for ${year}-${month}`);
-        await loadHistoricalCycleAnalysis(currentMonthRecord);
-      } else {
-        console.warn(`CycleHistoryScreen: ⚠️ Could not find month record for ${year}-${month} in cache after loading to trigger historical analysis.`);
-      }
-
-    } catch (error) {
-      console.error("CycleHistoryScreen: Failed to load month data or historical analysis:", error);
-    } finally {
-      setIsLoading(false); // General loading false
-    }
-  };  // Calculate analytics based on historical data (optimized)
   const analyticsData = useMemo(() => {
     let totalCycles = 0;
     let totalPeriodDays = 0;
@@ -372,6 +452,8 @@ const CycleHistoryScreen = () => {
     );
   };
 
+  
+
   // New: Render historical analysis for the selected month
   const renderSelectedMonthHistoricalAnalysis = () => {
     console.log("CycleHistoryScreen: renderSelectedMonthHistoricalAnalysis - isLoadingHistoricalAnalysis:", isLoadingHistoricalAnalysis);
@@ -393,6 +475,19 @@ const CycleHistoryScreen = () => {
     const { selectedRecord, cyclesTrackedUpToSelected, averageCycleLengthUpToSelected, averagePeriodLengthUpToSelected } = historicalCycleAnalysis;
     console.log("CycleHistoryScreen: renderSelectedMonthHistoricalAnalysis - selectedRecord for phases:", JSON.stringify(selectedRecord, null, 2));
     
+    // Then replace your phasesDisplay calculation with:
+    // Inside renderSelectedMonthHistoricalAnalysis function where phasesDisplay is defined:
+
+    // Define phase colors
+    const PHASE_COLORS = {
+      menstrual: '#E091E0', // Pink
+      follicular: '#9976A7', // Purple
+      ovulation: '#70C1B3', // Teal
+      luteal: '#F9C74F' // Yellow
+    };
+
+
+
     // Simplified phase calculation for the selected historical record
     let phasesDisplay: React.JSX.Element | null = null;
     if (selectedRecord.actualPeriodStartDate && selectedRecord.periodLength && selectedRecord.cycleLength) {
@@ -423,12 +518,77 @@ const CycleHistoryScreen = () => {
           return `${format(d1, 'MMM d')} - ${format(d2, 'MMM d')}`;
         }
 
+        // Create phases array from the existing calculations
+        const phases = [
+          {
+            name: 'Menstrual',
+            days: periodLength,
+            color: PHASE_COLORS.menstrual,
+            startDate: format(startDate, 'MMM d'),
+            endDate: format(menstrualPhaseEnd, 'MMM d'),
+          },
+          {
+            name: 'Follicular',
+            days: Math.round((addDays(follicularPhaseEnd, 1).getTime() - follicularPhaseStart.getTime()) / (1000 * 60 * 60 * 24)),
+            color: PHASE_COLORS.follicular,
+            startDate: format(follicularPhaseStart, 'MMM d'),
+            endDate: format(follicularPhaseEnd, 'MMM d'),
+          },
+          {
+            name: 'Ovulatory',
+            days: Math.round((addDays(ovulatoryPhaseEnd, 1).getTime() - ovulatoryPhaseStart.getTime()) / (1000 * 60 * 60 * 24)),
+            color: PHASE_COLORS.ovulation,
+            startDate: format(ovulatoryPhaseStart, 'MMM d'),
+            endDate: format(ovulatoryPhaseEnd, 'MMM d'),
+          },
+          {
+            name: 'Luteal',
+            days: Math.round((addDays(lutealPhaseEnd, 1).getTime() - lutealPhaseStart.getTime()) / (1000 * 60 * 60 * 24)),
+            color: PHASE_COLORS.luteal,
+            startDate: format(lutealPhaseStart, 'MMM d'),
+            endDate: format(lutealPhaseEnd, 'MMM d'),
+          }
+        ];
+
+                
+        // This is a historical view, so all phases have 100% progress
+        const phaseProgress = 1.0;
+
+        // Get screen width for responsive sizing
+        const { width } = Dimensions.get('window');
+
         phasesDisplay = (
           <View style={styles.phasesContainer}>
-            <Text style={styles.phaseItem}>Menstrual: {formatDateRange(startDate, menstrualPhaseEnd)}</Text>
-            {follicularPhaseStart <= follicularPhaseEnd && <Text style={styles.phaseItem}>Follicular: {formatDateRange(follicularPhaseStart, follicularPhaseEnd)}</Text>}
-            <Text style={styles.phaseItem}>Ovulatory (est.): {formatDateRange(ovulatoryPhaseStart, ovulatoryPhaseEnd)}</Text>
-            {lutealPhaseStart <= lutealPhaseEnd && <Text style={styles.phaseItem}>Luteal: {formatDateRange(lutealPhaseStart, lutealPhaseEnd)}</Text>}
+            {phases.map((phase, index) => (
+              <View key={index} style={[
+                styles.phaseItem,
+                { width: (width - 80) / phases.length }
+              ]}>
+                <View style={styles.phaseCircleContainer}>
+                  {/* Background and Progress Circles */}
+                  <CircularProgress
+                    progress={phaseProgress}
+                    color={phase.color}
+                    size={70}
+                    strokeWidth={4}
+                  />
+                  
+                  {/* Center Text */}
+                  <View style={styles.phaseTextContainer}>
+                    <Text style={styles.phaseDays}>{phase.days}</Text>
+                    <Text style={styles.phaseLabel}>days</Text>
+                  </View>
+                </View>
+                
+                {/* Phase Name and Date Range */}
+                <Text style={styles.phaseName}>
+                  {phase.name}
+                </Text>
+                <Text style={styles.phaseDates}>
+                  {phase.startDate} - {phase.endDate}
+                </Text>
+              </View>
+            ))}
           </View>
         );
       } catch (e) {
@@ -639,6 +799,59 @@ const styles = StyleSheet.create({
     color: '#555', // Darker gray
     marginTop: 4,
   },
+  // Add these styles to your StyleSheet
+phasesContainer: {
+  flexDirection: 'row',
+  justifyContent: 'space-between',
+  paddingHorizontal: 4,
+  marginTop: 16,
+  marginBottom: 8,
+},
+phaseItem: {
+  alignItems: 'center',
+  marginHorizontal: 4,
+  flex: 1,
+  minWidth: 70,
+},
+phaseCircleContainer: {
+  width: 70,
+  height: 70,
+  marginBottom: 10,
+  position: 'relative',
+  justifyContent: 'center',
+  alignItems: 'center',
+},
+phaseTextContainer: {
+  position: 'absolute',
+  justifyContent: 'center',
+  alignItems: 'center',
+  width: 70,
+  height: 70,
+  paddingBottom: 4,
+},
+phaseDays: {
+  fontSize: 20,
+  fontWeight: 'bold',
+  color: '#333',
+  marginTop: -2,
+},
+phaseLabel: {
+  fontSize: 11,
+  color: '#666',
+  marginTop: -2,
+},
+phaseName: {
+  fontSize: 13,
+  fontWeight: '600',
+  color: '#333',
+  textAlign: 'center',
+  marginBottom: 3,
+},
+phaseDates: {
+  fontSize: 11,
+  color: '#666',
+  textAlign: 'center',
+},
   sectionTitle: {
     fontSize: 18, // Consistent size
     fontFamily: 'Poppins-SemiBold', // Bolder
@@ -719,18 +932,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.05,
     shadowRadius: 2,
     elevation: 1,
-  },
-  phasesContainer: {
-    marginTop: 16,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#eee',
-  },
-  phaseItem: {
-    fontSize: 14,
-    fontFamily: 'Poppins-Regular',
-    color: '#444',
-    marginBottom: 6,
   },
   errorText: {
     fontSize: 14,

@@ -13,6 +13,7 @@ import { StatusBar } from 'expo-status-bar';
 import { FontAwesome5 } from '@expo/vector-icons';
 import BackButton from '@/components/BackButton';
 import { useUserProfile } from '@/context/profile_context';
+import { calculateCyclePhases, calculateTotalCycleDays } from '@/utils/cycle-phases';
 import CycleCalendarView from '@/components/CycleCalendarView';
 import { useRouter } from 'expo-router';
 import CyclePhasesView from '@/components/CyclePhasesView';
@@ -27,7 +28,9 @@ const CycleCalendarScreen = () => {
     selectedMonth,
     isHistoricalMonth,
     getMonthlyDataFromCache,
-    cacheVersion
+    cacheVersion,
+    getHistoricalCycleData,
+    currentCycleDetails
   } = useUserProfile();
 
   const router = useRouter();
@@ -110,6 +113,16 @@ const CycleCalendarScreen = () => {
     loadPeriodData();
   }, [loadPeriodData]);
 
+  // First add this helper function above your component
+  const formatDate = (date: Date): string => {
+    if (!date || isNaN(date.getTime())) return "N/A";
+    
+    const year = date.getFullYear();
+    const month = (date.getMonth() + 1).toString().padStart(2, '0');
+    const day = date.getDate().toString().padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
   const handleDatePress = (date: string) => {
     // Navigate to daily logging for the selected date
     const selectedDate = new Date(date);
@@ -130,92 +143,61 @@ const CycleCalendarScreen = () => {
     }
   };
 
-  // Real cycle details calculation using PeriodCalculationService data
-  const displayData = useMemo(() => {
-    // Get current monthly data for actual cycle/period lengths
-    const currentDate = new Date();
-    const currentYear = currentDate.getFullYear();
-    const currentMonth = currentDate.getMonth() + 1;
-    const currentMonthlyData = getMonthlyDataFromCache(currentYear, currentMonth);
-    
-    console.log("🔍 DEBUG: Display data calculation in cycle calendar:", {
-      currentYear,
-      currentMonth,
-      hasCurrentMonthlyData: !!currentMonthlyData,
-      currentMonthlyDataKeys: currentMonthlyData ? Object.keys(currentMonthlyData) : [],
-      currentCycleStatus
-    });
-    
-    // Calculate next period date from current cycle status
-    let nextPeriodDate = null;
-    
-    // Use the actual last period start date, not today's date
-    const lastPeriodStart = currentMonthlyData?.actualPeriodStartDate || userProfile.startDate;
-    
-    if (lastPeriodStart) {
-      const lastPeriodDate = new Date(lastPeriodStart);
-      const cycleLength = currentMonthlyData?.cycleLength || userProfile.cycleLength || 28;
+
+  // Then use this combined displayData implementation
+    const displayData = useMemo(() => {
+    try {
+      // PART 1: Keep your existing cycle/period length calculation
+      const cycleLength = currentCycleDetails?.currentCycleLength || userProfile.cycleLength || 28;
+      const periodLength = currentCycleDetails?.currentPeriodLength || userProfile.periodLength || 5;
       
-      const nextPeriodCalculated = new Date(lastPeriodDate);
-      nextPeriodCalculated.setDate(lastPeriodDate.getDate() + cycleLength);
-      nextPeriodDate = nextPeriodCalculated.toISOString().split('T')[0];
-    } else if (currentCycleStatus.daysUntilNextPeriod > 0) {
-      // Fallback: use today + days until next (but this can be inaccurate)
-      const nextDate = new Date();
-      nextDate.setDate(nextDate.getDate() + currentCycleStatus.daysUntilNextPeriod);
-      nextPeriodDate = nextDate.toISOString().split('T')[0];
-    }
-    
-    // Use actual data if available, otherwise fall back to profile
-    const actualCycleLength = currentMonthlyData?.cycleLength 
-      ? `${currentMonthlyData.cycleLength} days`
-      : `${userProfile.cycleLength || 28} days`;
+      // Format for display
+      const actualCycleLength = `${cycleLength} days`;
+      const actualPeriodLength = `${periodLength} days`;
       
-    // Adapter for getMonthlyDataFromCache to match MonthlyData type
-    const adaptedGetMonthlyDataFromCache = (year: number, month: number): MonthlyData | null => {
-      const record = getMonthlyDataFromCache(year, month); // Original function from useUserProfile
-      if (record) {
-        return {
-          periodLength: record.periodLength,
-          dailyRecords: record.dailyRecords 
-            ? record.dailyRecords.map(dr => ({ date: dr.date, isPeriodDay: dr.isPeriodDay }))
-            : undefined,
-          actualPeriodStartDate: record.actualPeriodStartDate,
-        };
+      // PART 2: Store RAW date strings (not pre-formatted)
+      const lastPeriodDate = currentCycleDetails?.currentCycleStartDate || userProfile.startDate;
+      
+      // Store raw date strings, don't format them yet
+      let lastPeriodStartRaw = "N/A";
+      if (lastPeriodDate) {
+        const lastDate = new Date(lastPeriodDate);
+        if (!isNaN(lastDate.getTime())) {
+          lastPeriodStartRaw = formatDate(lastDate); // Just get YYYY-MM-DD, don't format to MMM D yet
+        }
       }
-      return null;
-    };
       
-    // Copy exact period length calculation logic from home page using shared utility
-    const actualPeriodLength = calculateActualPeriodLength({
-      getMonthlyDataFromCache: adaptedGetMonthlyDataFromCache, // Use the adapter
-      userProfilePeriodLength: String(userProfile.periodLength || 5) 
-    });
-    
-    // Enhanced debugging for period length calculation
-    console.log("🔍 DEBUG: Cycle Calendar period length calculation:", {
-      currentYear,
-      currentMonth,
-      hasCurrentMonthlyData: !!currentMonthlyData,
-      currentMonthlyDataPeriodLength: currentMonthlyData?.periodLength,
-      userProfilePeriodLength: userProfile.periodLength,
-      calculatedActualPeriodLength: actualPeriodLength,
-      calculationSource: currentMonthlyData?.periodLength ? 'monthly_data' : 'calculated_from_history'
-    });
-    
-    return {
-      cycleLength: actualCycleLength,
-      periodLength: actualPeriodLength,
-      lastPeriodStart,
-      lastPeriodEnd: null,
-      isHistorical: false,
-      monthYear: null,
-      nextPeriodDate,
-      currentPhase: currentCycleStatus.phase,
-      confidence: currentCycleStatus.confidence,
-      source: 'period_calculation_service'
-    };
-  }, [userProfile.cycleLength, userProfile.periodLength, userProfile.startDate, currentCycleStatus, getMonthlyDataFromCache]);
+      // Calculate next period date based on last period + cycle length
+      let nextPeriodDateRaw = "N/A"; 
+      if (lastPeriodDate) {
+        const lastDate = new Date(lastPeriodDate);
+        if (!isNaN(lastDate.getTime())) {
+          const nextDate = new Date(lastDate);
+          nextDate.setDate(lastDate.getDate() + cycleLength);
+          nextPeriodDateRaw = formatDate(nextDate); // Just get YYYY-MM-DD, don't format to MMM D yet
+        }
+      }
+      
+      return {
+        cycleLength: actualCycleLength,
+        periodLength: actualPeriodLength,
+        lastPeriodStart: lastPeriodStartRaw, // Store raw YYYY-MM-DD
+        nextPeriodDate: nextPeriodDateRaw,   // Store raw YYYY-MM-DD
+        confidence: currentCycleStatus.confidence || "medium",
+        daysUntilNext: currentCycleStatus.daysUntilNextPeriod || periodData.daysUntilNext || "N/A"
+      };
+    } catch (error) {
+      console.error("Error in displayData calculation:", error);
+      return {
+        cycleLength: "N/A",
+        periodLength: "N/A",
+        lastPeriodStart: "N/A",
+        nextPeriodDate: "N/A",
+        confidence: "low",
+        daysUntilNext: "N/A"
+      };
+    }
+  }, [currentCycleDetails, userProfile, currentCycleStatus, periodData.daysUntilNext]);
 
   const useServiceData = !periodData.isLoading;
 

@@ -172,13 +172,13 @@ export const NotificationProvider: React.FC<NotificationProviderProps> = ({ chil
 
       if (result.success) {
         console.log(`✅ Auto-registration successful via ${result.method} method`);
-        Alert.alert(
+        console.log(
           'Success! 🎉',
           `Auto-registration completed via ${result.method} method!`
         );
       } else if (result.needsManualStep) {
         console.log(`⚠️ Auto-registration failed, manual step required:`, result.instructions);
-        Alert.alert(
+        console.log(
           'Manual Step Required',
           `Auto-registration failed. Please use manual registration method.\n\nError: ${result.error || 'Unknown error'}`
         );

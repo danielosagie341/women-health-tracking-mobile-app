@@ -199,7 +199,7 @@ const CyclePhasesView = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [userProfile, getMostRecentHistoricalDateForPredictions, getMonthlyDataFromCache]);
+  }, []);
 
   // Add this check before the existing loadCycleStatus function
   if (!userProfile) {

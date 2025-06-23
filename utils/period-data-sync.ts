@@ -87,9 +87,7 @@ export const generateSynchronizedPeriodData = (options: GeneratePeriodDataOption
   // Generate predictive data if predictions are enabled
   if (isPredictionsEnabled) {
     const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const currentMonth = today.getMonth();
-    const currentYear = today.getFullYear();
+    today.setHours(0, 0, 0, 0); // Set to start of day for accurate comparison
     
     // Always base calculations on most recent historical date if available
     let predictionStartDate: Date | null = null;
@@ -122,11 +120,14 @@ export const generateSynchronizedPeriodData = (options: GeneratePeriodDataOption
           const periodDate = new Date(cycleStart);
           periodDate.setDate(cycleStart.getDate() + day);
           
-          // Only include dates that fall within the viewing month 
-          // and aren't already in the historical data
+          // UPDATED: Only include dates that:
+          // 1. Fall within the viewing month
+          // 2. Aren't already in historical data
+          // 3. Are TODAY or FUTURE dates (not in the past)
           if (periodDate >= monthStart && 
               periodDate <= monthEnd && 
-              !result.historical.includes(formatDateToLocalYMD(periodDate))) {
+              !result.historical.includes(formatDateToLocalYMD(periodDate)) &&
+              periodDate >= today) { // <-- NEW CONDITION: only future dates
             result.predictive.push(formatDateToLocalYMD(periodDate));
           }
         }

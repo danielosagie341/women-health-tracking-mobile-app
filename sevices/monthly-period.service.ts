@@ -360,22 +360,25 @@ export const normalizePeriodDayField = (dailyRecord: any): DailyCycleData => {
 /**
  * Find the most recent historical date from records
  */
-export const findMostRecentHistoricalDate = (records: MonthlyPeriodRecord[]): string | null => {
-  if (!records || records.length === 0) return null;
-
-  // Filter for historical records with actual period start dates
-  const historicalRecords = records
-    .filter(record => record.isHistorical && record.actualPeriodStartDate)
-    .sort((a, b) => 
-      new Date(b.actualPeriodStartDate!).getTime() - 
-      new Date(a.actualPeriodStartDate!).getTime()
-    );
-  
-  if (historicalRecords.length === 0) return null;
-  
-  // Return the start date of the most recent historical record
-  return historicalRecords[0].actualPeriodStartDate!;
-};
+  export const findMostRecentHistoricalDate = (records: any[]): string | null => {
+    if (!records || records.length === 0) return null;
+    
+    // Sort records by actualPeriodStartDate in descending order
+    const sortedRecords = [...records].sort((a, b) => {
+      const dateA = a.actualPeriodStartDate ? new Date(a.actualPeriodStartDate) : new Date(0);
+      const dateB = b.actualPeriodStartDate ? new Date(b.actualPeriodStartDate) : new Date(0);
+      return dateB.getTime() - dateA.getTime(); // Descending order (most recent first)
+    });
+    
+    // Return the first valid historical date
+    for (const record of sortedRecords) {
+      if (record.actualPeriodStartDate) {
+        return record.actualPeriodStartDate;
+      }
+    }
+    
+    return null;
+  };
 
 /**
  * Calculate if a date is a period day
@@ -450,8 +453,11 @@ export const calculatePrediction = (
     const fertileWindowEndDate = new Date(ovulationDate);
     fertileWindowEndDate.setUTCDate(ovulationDate.getUTCDate() + 1); // Example: 1 day after ovulation
 
+    // With this adjusted calculation:
     const predictedPeriodDays: string[] = [];
-    for (let d = 0; d < periodLength; d++) {
+    // Use one day less than the periodLength as requested
+    const displayPeriodLength = Math.max(1, periodLength - 1); 
+    for (let d = 0; d < displayPeriodLength; d++) {
       const day = new Date(nextPeriodStartDate);
       day.setUTCDate(nextPeriodStartDate.getUTCDate() + d);
       predictedPeriodDays.push(formatDateToYMD(day));
@@ -490,6 +496,31 @@ export const calculatePrediction = (
 
   return predictions;
 };
+
+export const filterPredictions = (predictions: PeriodPrediction[]): PeriodPrediction[] => {
+  if (!predictions?.length) return [];
+  
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  
+  // Calculate date 2 months from today
+  const twoMonthsFromNow = new Date(today);
+  twoMonthsFromNow.setMonth(today.getMonth() + 2);
+  
+  console.log(`🔍 Filtering predictions: Today: ${formatDateToYMD(today)}, Two months ahead: ${formatDateToYMD(twoMonthsFromNow)}`);
+  
+  // Keep only predictions where:
+  // 1. Period start date is not before today
+  // 2. Period start date is not after two months from now
+  return predictions.filter(prediction => {
+    const predictionDate = utilParseDateString(prediction.nextPeriodStartDate);
+    const isInFuture = predictionDate >= today;
+    const isWithinTwoMonths = predictionDate <= twoMonthsFromNow;
+    
+    return isInFuture && isWithinTwoMonths;
+  });
+};
+
 
 // Helper function to format date to YYYY-MM-DD
 export const formatDateToYMD = (date: Date): string => {
