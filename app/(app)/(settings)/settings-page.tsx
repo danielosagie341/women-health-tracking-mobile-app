@@ -106,9 +106,9 @@ export default function SettingsPage() {
           onPress={() => handleNavigation('/(app)/(settings)/dev-tokens')}
         >
           <View style={styles.settingIconContainer}>
-            <Ionicons name="code" size={22} color="#E1699D" />
+            <Ionicons name="notifications-circle" size={22} color="#E1699D" />
           </View>
-          <Text style={styles.settingText}>Developer Tokens</Text>
+          <Text style={styles.settingText}>Test Notifications</Text>
           <Ionicons name="chevron-forward" size={20} color="#ccc" />
         </Pressable>
 

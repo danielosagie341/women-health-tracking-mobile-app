@@ -1,96 +1,133 @@
-import { Text, View, KeyboardAvoidingView, ScrollView, Platform, SafeAreaView } from "react-native";
-import BackButton from "@/components/BackButton";
-import Progress_Dots from "@/components/Progress_Dots";
-import CustomNumberInput from "@/components/CustomNumberInput";
-import React, { useState } from "react";
-import Button from "@/components/Button";
-import { router } from "expo-router";
-import ChemistryLab from "@/assets/images/chemistry-lab-blue";
+import { View, Text, StyleSheet } from "react-native";
+import React, { useState, useEffect } from "react";
+import { useRouter } from "expo-router";
 import { useBiochemicalData } from "@/context/biochemical_context";
+import { InputBar } from "@/components/InputBar";
 import InfoBubble from "@/components/InfoBubble";
+import Button from "@/components/Button";
+import BackButton from "@/components/BackButton";
+import ChemistryLabBlue from "@/assets/images/chemistry-lab-blue";
+import ProgressDots from "@/components/Progress_Dots";
 
-export default function Androstendions() {
+const FaiScreen = () => {
+  const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  
-    // ✅ Convert numbers to strings for input fields
-    const [fai, setFai] = useState<{ left: string; right: string }>({
-      left: biochemicalData.fai?.left?.toString(),
-      right: biochemicalData.fai?.right?.toString(),
-    });
-  
-  const handleNext = () => {
-    const left = parseFloat(fai.left);
-    const right = parseFloat(fai.right);
+  const [fai, setFai] = useState<number | null>(biochemicalData.fai);
 
-    if (isNaN(left) || isNaN(right) || right === 0) {
-      console.warn("Invalid input for FAI (Free Androgen Index).");
-      return;
+  useEffect(() => {
+    const { totalTestosterone, shbg } = biochemicalData;
+    if (totalTestosterone && shbg) {
+      const calculatedFai = (totalTestosterone / shbg) * 100;
+      setFai(parseFloat(calculatedFai.toFixed(2)));
     }
+  }, [biochemicalData.totalTestosterone, biochemicalData.shbg]);
 
-    const ratio = parseFloat((left / right).toFixed(2));
-
-    updateBiochemicalData({
-      fai: {
-        left,
-        right,
-        ratio
-      }
-    });
-
-    router.push("/(app)/(biochemical_data)/androstendions");
+  const handleNext = () => {
+    updateBiochemicalData({ fai });
+    router.push("/(app)/(biochemical_data)/lh");
   };
 
+  const handleSkip = () => {
+    updateBiochemicalData({ fai: null });
+    router.push("/(app)/(biochemical_data)/lh");
+  };
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 15 }} keyboardShouldPersistTaps="handled">
-          <SafeAreaView className="w-full h-full bg-white pt-6 py-5">
-            <View className="flex-row justify-between w-8/12">
-              <BackButton />
-              <Text className="font-interRegular text-pink-500 text-xl">Biochemical Data</Text>
-            </View>
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <BackButton />
+        <Text style={styles.headerTitle}>Biochemical Data</Text>
+        <View style={{ width: 26 }} />
+      </View>
 
-            <View className="flex flex-row justify-center w-full -ml-6 my-10">
-              <Progress_Dots background="#000" height={7} width={40} totalSteps={7} currentStep={2} />
-            </View>
+      <ProgressDots background="black" totalSteps={15} currentStep={2} />
 
-            <View className="flex flex-row justify-between items-center px-10 mb-8">
-              <Text></Text>
-              <Text className="font-itimRegular text-2xl text-black text-center">
-                Free andorgen index (FAI)
-              </Text>
-              <InfoBubble infoText="FAI is a calculation used to determine the amount of male hormone in the bloods ream" />
-            </View>
+      <View style={styles.content}>
+        <View style={styles.questionContainer}>
+          <Text style={styles.questionText}>Free Androgen Index (FAI)</Text>
+          <InfoBubble infoText="FAI is calculated by the Total Testosterone by SHGB multiplied by 100" />
+        </View>
 
-            <View className="items-center my-auto">
-              <ChemistryLab />
-            </View>
-                      
-            <View className={"flex flex-row justify-center w-full"}>
-                <CustomNumberInput 
-                  value={fai} 
-                  onValueChange={(value) => setFai(value as { left: string; right: string })}
-                  type="ratio"
-                  width={350}
-                  height={60}
-                  borderColor="#D9D9D961"
-                  bgColor="#EEE"
-                  textColor="black"
-                />
-            </View>
-                      
-            <View className="w-full mt-16 flex-row justify-between">
-              <View className="w-[40%]">
-                <Button title="Previous" onPress={() => router.push("/(app)/(biochemical_data)/hormone-bind")} type="secondary" />
-              </View>
-              <View className="w-[40%]">
-                <Button title="Next" type="primary" onPress={handleNext} />
-              </View>
-            </View>
-          </SafeAreaView>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+        <View className="my-auto">
+          <ChemistryLabBlue />
+        </View>
+
+        <View style={styles.inputContainer}>
+          <InputBar
+            value={fai?.toString() || ""}
+            onChangeText={(text: string) => setFai(parseFloat(text) || null)}
+            unit="(Total Testosterone/Sex Hormone-Binding Globulin) * 100"
+            editable={!biochemicalData.totalTestosterone || !biochemicalData.shbg}
+          />
+        </View>
+      </View>
+
+      <View style={styles.buttonContainer}>
+        <Button
+          title="Skip"
+          onPress={handleSkip}
+          type="secondary"
+          style={{ button: "flex-1" }}
+        />
+        <View style={{ width: 10 }} />
+        <Button
+          title="Next"
+          onPress={handleNext}
+          style={{ button: "flex-1" }}
+        />
+      </View>
+    </View>
   );
-}
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    padding: 20,
+    backgroundColor: "#fff",
+  },
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    width: "100%",
+    paddingTop: 40,
+    paddingBottom: 20,
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: "bold",
+    color: "#E1699D",
+  },
+  content: {
+    flex: 1,
+    justifyContent: "space-around",
+    alignItems: "center",
+    width: "100%",
+  },
+  questionContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    width: '100%',
+    marginBottom: 20,
+  },
+  questionText: {
+    fontSize: 22,
+    fontWeight: "bold",
+    textAlign: "center",
+    flex: 1,
+  },
+  inputContainer: {
+    width: "100%",
+    marginBottom: 20,
+  },
+  buttonContainer: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    width: "100%",
+    paddingVertical: 20,
+  },
+});
+
+export default FaiScreen;

@@ -126,19 +126,26 @@ const NotificationsPage = () => {
       Alert.alert('Error', 'User not found. Please sign in again.');
       return;
     }
-
-    setIsTestingBackend(true);
-    try {
-      const response = await fetch(
-        `https://woost-backend-server.onrender.com/api/v1/notification/${user._id}/test`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-          },
-        }
-      );
+    // Clean the user ID by removing any spaces
+      const cleanUserId = user._id.trim().replace(/\s+/g, '');
+      
+      setIsTestingBackend(true);
+      try {
+        console.log('🔍 Testing notification endpoint:', 
+          `https://woost-backend-server.onrender.com/api/v1/notification/${cleanUserId}/test`);
+        console.log('📦 User ID:', user._id);
+        console.log('🔢 Clean User ID:', cleanUserId);
+        
+        const response = await fetch(
+          `https://woost-backend-server.onrender.com/api/v1/notification/${cleanUserId}/test`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+          }
+        );
 
       const data = await response.json();
       console.log('🧪 Backend test response:', response.status, data);

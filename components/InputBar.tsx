@@ -6,10 +6,12 @@ import { Calendar, Flag } from "lucide-react-native";
 
 interface InputBarProps {
   type?: "text" | "number" | "tel" | "date" | "weight" | "height" | "bmi";
-  placeholder: string;
+  placeholder?: string;
   width?: number | string;
   value: string;
   onChangeText: (text: string) => void;
+  unit?: string;
+  editable?: boolean;
 }
 
 const InputBar: React.FC<InputBarProps> = ({ 
@@ -17,7 +19,9 @@ const InputBar: React.FC<InputBarProps> = ({
   placeholder = "", 
   width = "100%", 
   value = "", 
-  onChangeText = () => {} 
+  onChangeText = () => {},
+  unit,
+  editable = true,
 }) => {
   const [countryCode, setCountryCode] = useState<CountryCode>("GB");
   const [callingCode, setCallingCode] = useState("+44");
@@ -52,19 +56,21 @@ const InputBar: React.FC<InputBarProps> = ({
         </TouchableOpacity>
       )}
 
-      {type === "weight" && <Text style={styles.unit}>kg</Text>}
-      {type === "height" && <Text style={styles.unit}>cm</Text>}
-      {type === "bmi" && <Text style={styles.unit}>BMI</Text>}
-
       <TextInput
-        style={[styles.input, type === "weight" || type === "height" || type === "bmi" ? { textAlign: "right", flexGrow: 0.5 } : {}]}
+        style={[styles.input, type === "weight" || type === "height" || type === "bmi" || unit ? { flexGrow: 2.5 } : {}]}
         keyboardType={type === "number" || type === "weight" || type === "height" || type === "bmi" ? "numeric" : type === "tel" ? "phone-pad" : "default"}
         placeholder={placeholder}
         placeholderTextColor="#9976A7"
         value={selectedDate ? selectedDate.toDateString() : value}
         onChangeText={type === "tel" ? handlePhoneInput : onChangeText}
-        editable={type !== "date"} // Prevent manual input for date field
+        editable={type === "date" ? false : editable} // Prevent manual input for date field
       />
+
+      {type === "weight" && <Text style={styles.unit}>kg</Text>}
+      {type === "height" && <Text style={styles.unit}>cm</Text>}
+      {type === "bmi" && <Text style={styles.unit}>BMI</Text>}
+      {unit && <Text style={styles.unit}>{unit}</Text>}
+
 
       {type === "date" && (
         <>
@@ -157,8 +163,9 @@ const styles = StyleSheet.create({
     color: "000",
     opacity: 0.4,
     marginLeft: 10,
-    textAlign: "left",
-    flexGrow: 2.5,
+    textAlign: "right",
+    flexGrow: 0.5,
+    flexShrink: 1,
   },
 });
 

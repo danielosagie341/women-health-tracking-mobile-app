@@ -314,47 +314,29 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
     
     if (refreshedHasData && refreshedCachedData?.dailyRecords) {
       console.log("📅 Processing daily records for period days...");
-      console.log("🔍 Raw daily records structure (first 3 records):", 
-        refreshedCachedData.dailyRecords.slice(0, 3).map(record => ({
-          date: record.date,
-          isPeriodDay: record.isPeriodDay,
-          actualIsPeriodDay: (record as any).actualIsPeriodDay,
-          storedIsPeriodDay: (record as any).storedIsPeriodDay,
-          allFields: Object.keys(record)
-        }))
-      );
       
-      // Enhanced debugging and period day detection with multiple field name support
-     if (refreshedHasData && refreshedCachedData?.dailyRecords) {
-        refreshedCachedData.dailyRecords.forEach((record, index) => {
-          // Properly handle various isPeriodDay formats
-          const isPeriod = typeof record.isPeriodDay === 'boolean' ? 
-            record.isPeriodDay : 
-            typeof record.isPeriodDay === 'object' ?
-              (record.isPeriodDay as any)?.isPeriodDay === true :
-              String(record.isPeriodDay) === "true";
-          
-          if (isPeriod || record.isManualEntry) {
-            const recordDate = new Date(record.date);
-            const formattedDate = formatDateToLocalYMD(recordDate);
-            historicalPeriodDays.push(formattedDate);
-            
-            console.log(`✅ Added period day: ${formattedDate}, isPeriod: ${isPeriod}, isManualEntry: ${record.isManualEntry}`);
-          }
-        });
+      refreshedCachedData.dailyRecords.forEach((record, index) => {
+        // Properly handle various isPeriodDay formats
+        const isPeriod = typeof record.isPeriodDay === 'boolean' ? 
+          record.isPeriodDay : 
+          typeof record.isPeriodDay === 'object' ?
+            (record.isPeriodDay as any)?.isPeriodDay === true :
+            String(record.isPeriodDay) === "true";
         
-        console.log(`📊 Found ${historicalPeriodDays.length} historical period days after processing`);
-      }
+        if (isPeriod || record.isManualEntry) {
+          // FIX: Avoid timezone conversion. Extract date part directly from the UTC string.
+          // The stored record.date is a UTC string like "2025-06-08T12:00:00.000Z"
+          const formattedDate = record.date.split('T')[0]; // This gives "2025-06-08"
+          
+          if (!historicalPeriodDays.includes(formattedDate)) {
+              historicalPeriodDays.push(formattedDate);
+          }
+        }
+      });
       
       console.log("📊 Historical period days found:", historicalPeriodDays);
-      console.log("🗓️ Period days for June 2025:", historicalPeriodDays.filter(date => date.startsWith('2025-06')));
     } else {
       console.log("❌ No monthly data or daily records available after refresh");
-      console.log("🔍 Debugging cache state:", {
-        totalCacheEntries: Object.keys(getMonthlyDataFromCache).length || 'unknown',
-        requestedKey: `${viewingYear}-${viewingMonth}`,
-        availableMonths: 'Check profile context for cached months'
-      });
     }
 
     // Then generate predictions using the centralized utility
@@ -380,8 +362,8 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
     });
 
     return {
-      historical: historicalPeriodDays, // Use actual daily records, not utility
-      predictive: predictivePeriodData.predictive // Use utility for predictions
+      historical: historicalPeriodDays,
+      predictive: predictivePeriodData.predictive
     };
   }, [
     hasMonthlyData,
@@ -420,10 +402,11 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
             (record.isPeriodDay as any)?.isPeriodDay === true :
             String(record.isPeriodDay) === "true";
         
-        if (isPeriod || record.isManualEntry) {
+        if (isViewingCurrentMonth ? isPeriod || record.isManualEntry : isPeriod) {
           const recordDate = new Date(record.date);
           const formattedDate = formatDateToLocalYMD(recordDate);
           result.historical.push(formattedDate);
+          console.log(isViewingCurrentMonth);
         }
       });
     }

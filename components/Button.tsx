@@ -1,7 +1,15 @@
 import React, { useState } from "react";
 import { Pressable, Text } from "react-native";
 import { Link } from "expo-router";
-import { ButtonProps } from "@/interface/button_interface";
+
+interface ButtonProps {
+  title: string;
+  onPress?: () => void;
+  href?: string;
+  type?: "primary" | "secondary";
+  style?: any;
+  disabled?: boolean;
+}
 
 const Button: React.FC<ButtonProps> = ({
   title,

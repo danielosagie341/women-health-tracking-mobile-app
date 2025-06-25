@@ -5,6 +5,7 @@ import { sendTestPushNotification } from '@/sevices/notifications.service';
 import { useAuth } from '@/context/auth_context';
 import * as Clipboard from 'expo-clipboard';
 import * as Network from 'expo-network';
+import BackButton from './BackButton';
 
 // Helper function to get user ID - handles both MongoDB (_id) and other database formats (id)
 const getUserId = (user: any): string | undefined => {
@@ -111,25 +112,39 @@ const EnhancedExpoPushTokenDisplay: React.FC = () => {
           }
           
           const backendUrl = getBackendUrl();
+          
+            // STEP 1: First, call the setup endpoint to register the device
+            const cleanUserId = userId.trim().replace(/\s+/g, '');
+            const setupUrl = `${backendUrl}/api/v1/notification/${cleanUserId}/setup`;
+            
+            console.log('Setting up push notification for device:', setupUrl);
+            
+            const response = await makeApiRequest(setupUrl, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+              },
+              body: JSON.stringify({
+                pushToken: expoPushToken,
+                platform: Platform.OS,
+                deviceInfo: {
+                  platform: Platform.OS,
+                  version: Platform.Version,
+                }
+              }),
+            });
+
+          const setupData = await response.json();
+          console.log('Setup endpoint response:', response.status, setupData);
+          
+          if (!response.ok) {
+            throw new Error(`Setup failed: ${setupData.message || response.status}`);
+          }
+          
+          // STEP 2: Then continue with your existing code to update user's notification preferences
           const apiUrl = `${backendUrl}/api/v1/users/${userId}/notification`;
           
-          console.log('Attempting Expo Push token registration to:', apiUrl);
-          
-          const response = await makeApiRequest(apiUrl, {
-            method: 'PATCH',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: JSON.stringify({
-              expoPushToken: expoPushToken, // Updated to use expoPushToken
-              platform: Platform.OS,
-              deviceInfo: {
-                platform: Platform.OS,
-                version: Platform.Version,
-              }
-            }),
-          });
 
           const data = await response.json();
           console.log('Backend response:', data);
@@ -176,33 +191,55 @@ const EnhancedExpoPushTokenDisplay: React.FC = () => {
   useEffect(() => {
     setAutoRegistrationAttempted(false);
     setAutoRegistrationStatus({ isLoading: false, isSuccess: false, error: null });
-  }, [getUserId(user)]);  const testNotification = async () => {
+  }, [getUserId(user)]);  
+  
+  
+// Around line 195 in the testNotification function
+
+  const testNotification = async () => {
     try {
+      // Check if we have the token
+      if (!expoPushToken) {
+        throw new Error('No Expo push token available. Please register for notifications first.');
+      }
+      
       Alert.alert('Sending...', 'Sending test notification...');
-      await sendTestPushNotification();
+      
+      // Pass the token directly to the function
+      await sendTestPushNotification(expoPushToken);
+      
       Alert.alert('Success!', 'Test notification sent successfully! You should receive it shortly.');
     } catch (error: any) {
       Alert.alert('Error', `Failed to send test notification: ${error.message}`);
     }
-  };  const sendBackendTestNotification = async () => {
+  };
+  
+  
+  const sendBackendTestNotification = async () => {
     const userId = getUserId(user);
     if (!userId) {
       Alert.alert('Error', 'User ID not found');
       return;
     }
 
+    // FIX: Clean the user ID to remove any spaces
+    const cleanUserId = userId.trim().replace(/\s+/g, '');
+  
     if (!expoPushToken) {
       Alert.alert('Error', 'Push token not available');
       return;
     }
 
     try {
-      Alert.alert('Sending...', 'Testing backend notification endpoint...');
-      
-      const backendUrl = getBackendUrl();
-      const apiUrl = `${backendUrl}/api/v1/notification/${userId}/test`;
-        console.log('🧪 Testing notification endpoint:', apiUrl);
-      console.log('🧪 User ID:', userId);
+     Alert.alert('Sending...', 'Testing backend notification endpoint...');
+    
+    const backendUrl = getBackendUrl();
+    // FIX: Use cleanUserId here instead of userId
+    const apiUrl = `${backendUrl}/api/v1/notification/${cleanUserId}/test`;
+    
+    console.log('🧪 Testing notification endpoint:', apiUrl);
+    console.log('🧪 User ID:', userId);
+    console.log('🧪 Clean User ID:', cleanUserId);
       console.log('🧪 Push Token (full):', expoPushToken);
       console.log('🧪 Push Token length:', expoPushToken?.length);
       
@@ -213,7 +250,7 @@ const EnhancedExpoPushTokenDisplay: React.FC = () => {
           'Accept': 'application/json',
         },
         body: JSON.stringify({
-          expoPushToken: expoPushToken, // Updated to use expoPushToken
+          pushToken: expoPushToken, // Updated to use expoPushToken
           platform: Platform.OS,
         }),
       });
@@ -432,149 +469,14 @@ const EnhancedExpoPushTokenDisplay: React.FC = () => {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: '#f5f5f5' }}>
       <View style={{ padding: 20 }}>
+        <Text className='flex flex-row items-center w-full mb-10'>
+          <BackButton />
         <Text style={{ 
           fontSize: 24, 
-          fontWeight: 'bold', 
-          color: '#333', 
-          marginBottom: 8 
+          fontWeight: 'bold',
         }}>
-          🚀 Expo Push Auto-Registration
+          🚀 Test Notifications
         </Text>
-        
-        <Text style={{ 
-          fontSize: 14, 
-          color: '#666', 
-          marginBottom: 20,
-          lineHeight: 20
-        }}>
-          Automatic push notification registration system. Users are automatically registered when they generate push tokens.
-        </Text>        {/* Auto-Registration Status Section */}
-        <View style={{ 
-          backgroundColor: autoRegistrationStatus.isSuccess ? '#E8F5E8' : 
-                          autoRegistrationStatus.error ? '#FFEBEE' : 
-                          autoRegistrationStatus.isLoading ? '#FFF3E0' : '#F5F5F5', 
-          padding: 16, 
-          borderRadius: 8, 
-          marginBottom: 20,
-          borderWidth: 1,
-          borderColor: autoRegistrationStatus.isSuccess ? '#4CAF50' : 
-                      autoRegistrationStatus.error ? '#F44336' : 
-                      autoRegistrationStatus.isLoading ? '#FF9800' : '#DDD'
-        }}>
-          <Text style={{ 
-            fontSize: 16, 
-            fontWeight: 'bold', 
-            color: autoRegistrationStatus.isSuccess ? '#2E7D32' : 
-                   autoRegistrationStatus.error ? '#C62828' : 
-                   autoRegistrationStatus.isLoading ? '#F57C00' : '#666', 
-            marginBottom: 8 
-          }}>
-            {autoRegistrationStatus.isLoading ? '⏳ Auto-Registration: In Progress' :
-             autoRegistrationStatus.isSuccess ? '✅ Auto-Registration: Successful' :
-             autoRegistrationStatus.error ? '❌ Auto-Registration: Failed' :
-             '⚪ Auto-Registration: Waiting'}
-          </Text>
-
-          {/* Backend URL Info */}
-          <Text style={{ fontSize: 12, color: '#666', marginBottom: 8 }}>
-            Backend: {getBackendUrl()}
-          </Text>
-
-          {/* Error Display */}
-          {autoRegistrationStatus.error && (
-            <Text style={{ fontSize: 14, color: '#C62828', marginBottom: 8 }}>
-              Error: {autoRegistrationStatus.error}
-            </Text>
-          )}
-
-          {/* Status Messages */}
-          {!getUserId(user) && (
-            <Text style={{ fontSize: 14, color: '#F57C00', marginBottom: 4 }}>
-              ⚠️ Waiting for user authentication
-            </Text>
-          )}
-
-          {!expoPushToken && (
-            <Text style={{ fontSize: 14, color: '#F57C00', marginBottom: 4 }}>
-              ⚠️ Waiting for push token generation
-            </Text>
-          )}
-
-          {getUserId(user) && expoPushToken && !autoRegistrationStatus.isLoading && !autoRegistrationStatus.isSuccess && !autoRegistrationStatus.error && (
-            <Text style={{ fontSize: 14, color: '#666', marginBottom: 8 }}>
-              Ready for auto-registration...
-            </Text>
-          )}
-
-          {/* Retry Button */}
-          {autoRegistrationStatus.error && getUserId(user) && expoPushToken && (
-            <TouchableOpacity
-              onPress={retryRegistration}
-              style={{
-                backgroundColor: '#FF5722',
-                padding: 12,
-                borderRadius: 6,
-                marginTop: 8,
-                alignSelf: 'flex-start'
-              }}
-            >
-              <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 14 }}>
-                🔄 Retry Registration
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>        {/* Token Display */}
-        <Text style={{ 
-          fontSize: 18, 
-          fontWeight: 'bold', 
-          color: '#333', 
-          marginBottom: 12 
-        }}>
-          🔑 Push Token
-        </Text>
-
-        <TokenRow 
-          label="📱 Expo Push Token" 
-          token={expoPushToken} 
-          bgColor="#E3F2FD" 
-        />
-
-        {/* Token Validation Display */}
-        <TokenValidationDisplay token={expoPushToken} />
-
-        {/* User Info */}
-        {user && (
-          <View style={{ 
-            backgroundColor: '#F3E5F5', 
-            padding: 16, 
-            borderRadius: 8, 
-            marginBottom: 20 
-          }}>
-            <Text style={{ 
-              fontSize: 16, 
-              fontWeight: 'bold', 
-              color: '#333', 
-              marginBottom: 8 
-            }}>
-              👤 User Info
-            </Text>
-            <Text style={{ fontSize: 14, color: '#555', marginBottom: 4 }}>
-              User ID: {getUserId(user)}
-            </Text>
-            <Text style={{ fontSize: 14, color: '#555' }}>
-              Email: {user.email}
-            </Text>
-          </View>
-        )}
-
-        {/* Testing Section */}
-        <Text style={{ 
-          fontSize: 18, 
-          fontWeight: 'bold', 
-          color: '#333', 
-          marginBottom: 12 
-        }}>
-          🧪 Testing Tools
         </Text>
 
         <TouchableOpacity
@@ -621,96 +523,7 @@ const EnhancedExpoPushTokenDisplay: React.FC = () => {
           </Text>
         </TouchableOpacity>
 
-        {/* Test notification warning */}
-        {(!autoRegistrationStatus.isSuccess && getUserId(user) && expoPushToken) && (
-          <View style={{ 
-            backgroundColor: '#FFF3E0', 
-            padding: 12, 
-            borderRadius: 6, 
-            marginBottom: 12,
-            borderLeftWidth: 4,
-            borderLeftColor: '#FF9800'
-          }}>
-            <Text style={{ fontSize: 13, color: '#E65100', fontWeight: 'bold' }}>
-              ⚠️ Testing without registration
-            </Text>
-            <Text style={{ fontSize: 12, color: '#E65100' }}>
-              Auto-registration failed, but you can still test if the /test endpoint works without prediction data.
-            </Text>
-          </View>
-        )}
 
-        {/* Backend Integration Info */}
-        <View style={{ 
-          backgroundColor: '#F1F8E9', 
-          padding: 16, 
-          borderRadius: 8, 
-          marginBottom: 12 
-        }}>
-          <Text style={{ 
-            fontSize: 16, 
-            fontWeight: 'bold', 
-            color: '#333', 
-            marginBottom: 8 
-          }}>
-            📋 How Auto-Registration Works:
-          </Text>
-          <Text style={{ fontSize: 14, color: '#333', marginBottom: 4 }}>
-            1. When you sign in and a push token is generated, the app automatically registers your device with the backend.
-          </Text>
-          <Text style={{ fontSize: 14, color: '#333', marginBottom: 4 }}>
-            2. The backend endpoint is:
-            <Text style={{ fontWeight: 'bold' }}> PATCH /api/v1/users/:userId/notification</Text>
-          </Text>
-          <Text style={{ fontSize: 14, color: '#333', marginBottom: 4 }}>
-            3. The payload sent is: <Text style={{ fontFamily: 'monospace' }}>{'{ expoPushToken: "..." }'}</Text>
-          </Text>
-          <Text style={{ fontSize: 14, color: '#333', marginBottom: 4 }}>
-            4. If registration fails, you can retry using the button above.
-          </Text>
-        </View>
-
-        <View style={{ 
-          backgroundColor: '#E8F5E8', 
-          padding: 16, 
-          borderRadius: 8, 
-          marginBottom: 12 
-        }}>
-          <Text style={{ fontSize: 14, color: '#333', marginBottom: 4 }}>
-            <Text style={{ fontWeight: 'bold' }}>Debugging tips:</Text>
-          </Text>
-          <Text style={{ fontSize: 13, color: '#333', marginBottom: 2 }}>
-            • Check the backend URL above. If you are on a real device, ensure it can reach your computer's IP.
-          </Text>
-          <Text style={{ fontSize: 13, color: '#333', marginBottom: 2 }}>
-            • Watch the console logs for detailed network and registration info.
-          </Text>
-          <Text style={{ fontSize: 13, color: '#333', marginBottom: 2 }}>
-            • If you change WiFi or network, refresh the push token and try again.
-          </Text>
-        </View>
-
-        <View style={{ 
-          backgroundColor: '#FFEBEE', 
-          padding: 16, 
-          borderRadius: 8, 
-          marginBottom: 20 
-        }}>
-          <Text style={{ 
-            fontSize: 14, 
-            fontWeight: 'bold', 
-            color: '#D32F2F', 
-            marginBottom: 4 
-          }}>
-            ⚠️ Development Only
-          </Text>
-          <Text style={{ 
-            fontSize: 12, 
-            color: '#666' 
-          }}>
-            This screen should be removed in production builds
-          </Text>
-        </View>
       </View>
     </ScrollView>
   );

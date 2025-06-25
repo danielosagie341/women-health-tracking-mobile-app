@@ -8,7 +8,8 @@ import { ChevronUp, ChevronDown, Calendar } from "lucide-react-native";
 
 interface UpdateInputProps {
   type?: "text" | "number" | "tel" | "date" | "weight" | "height";
-  placeholder: string;
+  label?: string;
+  placeholder?: string;
   value: string | number | undefined;
   onChangeText?: (text: string) => void;
   editable?: boolean;
@@ -16,6 +17,7 @@ interface UpdateInputProps {
 
 const UpdateInput: React.FC<UpdateInputProps> = ({ 
   type = "text", 
+  label,
   placeholder, 
   value, 
   onChangeText = () => {}, 
@@ -116,7 +118,7 @@ const UpdateInput: React.FC<UpdateInputProps> = ({
     <View>
       <View style={[styles.inputContainer, !editable && styles.disabledInput]}>
       {/* Small Red Label */}
-        <Text style={styles.label}>{placeholder}</Text>
+        <Text style={styles.label}>{label || placeholder}</Text>
               
               <View className="flex flex-row items-center">
                   {type === "tel" && (

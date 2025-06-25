@@ -23,6 +23,7 @@ export interface DailyCycleData {
 }
 
 export interface MonthlyPeriodRecord {
+  periodStartDate: any;
   _id?: string;           // Backend ID
   userId: string;         // User ID
   year: number;           // Year
@@ -319,6 +320,7 @@ const processBackendRecord = (record: any): MonthlyPeriodRecord => {
     month: record.month,
     cycleLength: record.cycleLength || 28,
     periodLength: record.periodLength || 5,
+    periodStartDate: record.periodStartDate || record.actualPeriodStartDate,
     actualPeriodStartDate: record.periodStartDate || record.actualPeriodStartDate,
     actualPeriodEndDate: record.periodEndDate || record.actualPeriodEndDate,
     dailyRecords: processedDailyRecords.map(normalizePeriodDayField),
@@ -431,8 +433,19 @@ export const calculatePrediction = (
     return null;
   }
 
+  // FIX: Properly parse the date to ensure it's valid
+  const parsedDate = new Date(lastPeriodStartDate);
+  if (isNaN(parsedDate.getTime())) {
+    console.error(`❌ Invalid lastPeriodStartDate: "${lastPeriodStartDate}"`);
+    return null;
+  }
+  
+  console.log(`📆 Calculating predictions starting from ${lastPeriodStartDate} (parsed as ${parsedDate.toISOString()})`);
+
   const predictions: PeriodPrediction[] = [];
-  let currentStartDate = new Date(lastPeriodStartDate + 'T00:00:00Z'); // Ensure parsing as UTC date
+
+  let currentStartDate = new Date(parsedDate);
+  currentStartDate.setUTCHours(0, 0, 0, 0);
 
   for (let i = 0; i < numberOfPredictions; i++) {
     const nextPeriodStartDate = new Date(currentStartDate);
@@ -497,7 +510,9 @@ export const calculatePrediction = (
   return predictions;
 };
 
-export const filterPredictions = (predictions: PeriodPrediction[]): PeriodPrediction[] => {
+// Update the filterPredictions function around line 496
+
+export const filterPredictions = (predictions: PeriodPrediction[], includeCurrent: boolean = false): PeriodPrediction[] => {
   if (!predictions?.length) return [];
   
   const today = new Date();
@@ -507,17 +522,23 @@ export const filterPredictions = (predictions: PeriodPrediction[]): PeriodPredic
   const twoMonthsFromNow = new Date(today);
   twoMonthsFromNow.setMonth(today.getMonth() + 2);
   
-  console.log(`🔍 Filtering predictions: Today: ${formatDateToYMD(today)}, Two months ahead: ${formatDateToYMD(twoMonthsFromNow)}`);
+  console.log(`🔍 Filtering predictions: Today: ${formatDateToYMD(today)}, Two months ahead: ${formatDateToYMD(twoMonthsFromNow)}, Including current: ${includeCurrent}`);
   
   // Keep only predictions where:
-  // 1. Period start date is not before today
-  // 2. Period start date is not after two months from now
+  // 1. Period start date is on or after today (if includeCurrent is true)
+  // 2. Period start date is after today (if includeCurrent is false)
+  // 3. Period start date is not after two months from now
   return predictions.filter(prediction => {
     const predictionDate = utilParseDateString(prediction.nextPeriodStartDate);
-    const isInFuture = predictionDate >= today;
+    
+    // Modified condition to optionally include today's date
+    const isInFutureOrToday = includeCurrent ? 
+      predictionDate >= today :        // Include today and future
+      predictionDate > today;          // Only future (after today)
+      
     const isWithinTwoMonths = predictionDate <= twoMonthsFromNow;
     
-    return isInFuture && isWithinTwoMonths;
+    return isInFutureOrToday && isWithinTwoMonths;
   });
 };
 

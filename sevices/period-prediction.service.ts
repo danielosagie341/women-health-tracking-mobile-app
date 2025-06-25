@@ -19,7 +19,6 @@ import {
   MonthlyPeriodRecord, 
   DailyCycleData, 
   BackendMonthlyPeriodRecord,
-  getValidatedToken,
   logUserIdDebug,
   createMonthlyPeriodRecord,
   getMonthlyPeriodRecords,
@@ -67,6 +66,17 @@ export interface PeriodPredictionRequest {
   };
 }
 
+export interface PeriodPrediction {
+   _id?: string;
+    cycleNumber: number; 
+    nextPeriodStartDate: string;
+    nextPeriodEndDate: string;
+    ovulationDate?: string; 
+    fertileWindowStartDate?: string; 
+    fertileWindowEndDate?: string;
+    predictedPeriodDays?: string[];
+}
+
 export interface PeriodPredictionResponse {
   // Current cycle status
   currentCycle: {
@@ -111,6 +121,64 @@ export interface PeriodPredictionResponse {
     consolidationComplete: boolean;
   };
 }
+
+const getValidatedToken = async (operation: string): Promise<string> => {
+  const token = await AsyncStorage.getItem("userToken");
+  if (!token) throw new Error(`No auth token available for ${operation}`);
+  return token;
+};
+
+
+// ====================================================================
+// PREDICTION SERVICE FUNCTIONS
+// ====================================================================
+
+/**
+ * Get all period predictions from the backend for a user.
+ */
+export const getPredictions = async (
+  userId: string
+): Promise<PeriodPrediction[] | null> => {
+  try {
+    const token = await getValidatedToken("getPredictions");
+
+    const response = await fetch(`${API_URL}/period/${userId}/predictions`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    });
+
+    if (!response.ok) {
+      if (response.status === 404) {
+        console.log("No predictions found on backend for user:", userId);
+        return []; // Return empty array if not found
+      }
+      const errorData = await response.json().catch(() => ({ message: "Unknown error" }));
+      console.error("API error fetching predictions:", response.status, errorData);
+      return null; // Return null on other errors
+    }
+
+    const responseData = await response.json();
+    
+    // Handle different possible backend response structures
+    if (responseData?.success && Array.isArray(responseData?.data?.predictions)) {
+        return responseData.data.predictions as PeriodPrediction[];
+    } else if (Array.isArray(responseData?.predictions)) {
+        return responseData.predictions as PeriodPrediction[];
+    } else if (Array.isArray(responseData)) {
+        return responseData as PeriodPrediction[];
+    }
+    
+    console.warn("Predictions data from backend is not in the expected format:", responseData);
+    return []; // Return empty array if format is unexpected
+  } catch (error: any) {
+    console.error("Error fetching predictions from backend:", error.message);
+    return null; // Return null on network error or other exceptions
+  }
+};
+
 
 /**
  * 🎯 UNIFIED PREDICTION ENDPOINT

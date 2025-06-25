@@ -147,6 +147,40 @@ const HomePage = () => {
     return () => clearTimeout(timer);
   }, [user?._id, getOverduePredictedPeriods, isLoadingProfile, isLoadingCycleStatusService]);
 
+  // Add this function around line 298 before the return JSX
+
+const determineCurrentPeriodStatus = () => {
+  const { currentCycleStatusFromService, isLoadingCycleStatusService } = homePageDisplayData;
+  
+  if (isLoadingCycleStatusService || !currentCycleStatusFromService) {
+    return { onPeriod: false, periodDayNumber: 0 };
+  }
+  
+  // Get the current month's record to check if period was manually started
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = today.getMonth() + 1;
+  const monthRecord = getMonthlyDataFromCache(year, month);
+  
+  // A period is confirmed if:
+  // 1. It was manually started by the user clicking "Period Starts" button
+  // 2. OR there are actual period days recorded (not just predicted)
+  const isConfirmedPeriod = Boolean(
+    monthRecord?.isManuallyStarted || 
+    monthRecord?.dailyRecords?.some(record => record.isPeriodDay === true)
+  );
+  
+  // Only show as on period if service says we're on period AND it's confirmed
+  const onPeriod = currentCycleStatusFromService.isOnPeriod && isConfirmedPeriod;
+  
+  // Only count days for confirmed periods
+  const periodDayNumber = onPeriod ? 
+    currentCycleStatusFromService.cycleDay : 
+    0;
+    
+  return { onPeriod, periodDayNumber };
+};
+
   const refreshData = useCallback(async () => {
     if (!user?._id) return;
     setIsRefreshing(true);
@@ -259,7 +293,10 @@ const HomePage = () => {
   const handlePeriodConfirmation = async (occurred: boolean) => {
     if (!currentOverdueDate || typeof confirmPeriodOccurred !== 'function') return;
     try {
-      const dateObject = new Date(currentOverdueDate);
+      // FIX: Force the date string to be parsed as UTC noon to avoid timezone shifts.
+      // "2025-06-23" becomes "2025-06-23T12:00:00.000Z"
+      const dateObject = new Date(`${currentOverdueDate}T12:00:00.000Z`);
+
       if (isNaN(dateObject.getTime())) {
         console.error("Error confirming period: Invalid date string provided - ", currentOverdueDate);
         Alert.alert("Error", "Invalid date for confirmation. Please try again.");
@@ -267,9 +304,14 @@ const HomePage = () => {
       }
 
       if (occurred) {
-        await confirmPeriodOccurred(dateObject, dateObject); 
+        const periodLength = userProfile?.periodLength || 4;
+        const endDate = new Date(dateObject);
+        endDate.setDate(dateObject.getDate() + periodLength - 1);
+        await confirmPeriodOccurred(dateObject, endDate);
       } else {
         console.log(`User reported period did NOT occur on ${currentOverdueDate}`);
+        // If you have a function to mark a prediction as incorrect, call it here.
+        // e.g., await markPredictionAsIncorrect(dateObject);
       }
 
       const remainingPeriods = overduePeriodsQueue.slice(1);
@@ -355,17 +397,11 @@ const HomePage = () => {
 
 
   // Prioritize data from PeriodCalculationService if available and loaded
-  const onPeriodDisplay = !isLoadingCycleStatusService && currentCycleStatusFromService 
-    ? currentCycleStatusFromService.isOnPeriod 
-    : false; // Fallback or use context's currentCycleDetails.isOnPeriod
-
-  const periodDayNumberDisplay = !isLoadingCycleStatusService && currentCycleStatusFromService
-    ? currentCycleStatusFromService.cycleDay
-    : 1; // Fallback
+  const { onPeriod: onPeriodDisplay, periodDayNumber: periodDayNumberDisplay } = determineCurrentPeriodStatus();
 
   const daysUntilPeriodDisplay = !isLoadingCycleStatusService && currentCycleStatusFromService
     ? currentCycleStatusFromService.daysUntilNextPeriod
-    : (user?.cycleLength || 28); // Fallback
+    : (homePageDisplayData.cycleLength || 28); // Fallback
 
   const nextPeriodStartDateDisplay = (homePageDisplayData.nextPeriodDate && typeof formatDateToMonthDay === 'function')
     ? formatDateToMonthDay(homePageDisplayData.nextPeriodDate)
@@ -416,12 +452,15 @@ const HomePage = () => {
         </View>
         <View style={styles.countdownContainer}>
           <WaterOutline />
+          // In the return JSX where it renders the circle UI
+
           {isCoreDataLoading ? (
             <View style={styles.countdownLoadingContainer}>
               <ActivityIndicator size="large" color="#E1699D" />
               <Text style={styles.loadingText}>Loading cycle data...</Text>
             </View>
           ) : onPeriodDisplay ? (
+            // This will now only show when period is confirmed, not just predicted
             <>
               <Text style={styles.periodText}>Period day</Text>
               <Text style={styles.daysText}>{periodDayNumberDisplay}</Text>
@@ -430,6 +469,7 @@ const HomePage = () => {
               </TouchableOpacity>
             </>
           ) : (
+            // Show "Period in X days" or predicted period confirmation
             <>
               <Text style={styles.periodText}>Period in</Text>
               <Text style={styles.daysText}>{daysUntilPeriodDisplay} days</Text>

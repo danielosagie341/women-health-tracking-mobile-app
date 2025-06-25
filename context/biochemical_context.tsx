@@ -1,15 +1,29 @@
 import React, { createContext, useState, useContext, useEffect } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useAuth } from "@/context/auth_context"; // ✅ Get current user info
+import { useAuth } from "@/context/auth_context";
 
 interface BiochemicalData {
-  testosterone: number;
-  fai: { left: number; right: number, ratio: number; };
-  hormoneBind: number;
-  androstendion: number;
-  hydroxyprogesterone: number;
-  osterdiol: number;
-  dehydroepiandrosterone: number;
+  totalTestosterone: number | null;
+  shbg: number | null;
+  fai: number | null;
+  androstenedione: number | null;
+  progesterone: number | null;
+  dheas: number | null;
+  estradiol: number | null;
+  lh: number | null;
+  fsh: number | null;
+  prolactin: number | null;
+  tsh: number | null;
+  fastingInsulin: number | null;
+  fastingGlucose: number | null;
+  hba1c: number | null;
+  triglycerides: number | null;
+  hdlCholesterol: number | null;
+  totalCholesterol: number | null;
+  freeTestosterone: number | null;
+  amh: number | null;
+  lhFshRatio: number | null;
+  ohp17: number | null;
 }
 
 interface BiochemicalContextProps {
@@ -20,15 +34,29 @@ interface BiochemicalContextProps {
 const BiochemicalContext = createContext<BiochemicalContextProps | null>(null);
 
 export const BiochemicalProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user } = useAuth(); // ✅ Get logged-in user
+  const { user } = useAuth();
   const [biochemicalData, setBiochemicalData] = useState<BiochemicalData>({
-    testosterone: 0,
-    fai: { left: 0, right: 0, ratio: 0 },
-    hormoneBind: 0,
-    androstendion: 0,
-    hydroxyprogesterone: 0,
-    osterdiol: 0,
-    dehydroepiandrosterone: 0,
+    totalTestosterone: null,
+    shbg: null,
+    fai: null,
+    androstenedione: null,
+    progesterone: null,
+    dheas: null,
+    estradiol: null,
+    lh: null,
+    fsh: null,
+    prolactin: null,
+    tsh: null,
+    fastingInsulin: null,
+    fastingGlucose: null,
+    hba1c: null,
+    triglycerides: null,
+    hdlCholesterol: null,
+    totalCholesterol: null,
+    freeTestosterone: null,
+    amh: null,
+    lhFshRatio: null,
+    ohp17: null,
   });
 
   useEffect(() => {
@@ -47,7 +75,7 @@ export const BiochemicalProvider: React.FC<{ children: React.ReactNode }> = ({ c
     };
 
     fetchBiochemicalData();
-  }, [user]); // ✅ Refetch when user changes
+  }, [user]);
 
   const updateBiochemicalData = async (updates: Partial<BiochemicalData>) => {
     try {

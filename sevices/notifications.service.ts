@@ -823,49 +823,50 @@ export const deleteNotification = async (
 };
 
 // Test notification function for development
-export const sendTestPushNotification = async (): Promise<void> => {
-  try {
-    const expoPushToken = await AsyncStorage.getItem('expoPushToken');
-    
-    if (!expoPushToken) {
-      throw new Error('No Expo push token available. Please register for notifications first.');
+  export const sendTestPushNotification = async (providedToken?: string): Promise<void> => {
+    try {
+      // First try to use the provided token, then fall back to AsyncStorage
+      let expoPushToken = providedToken;
+      
+      if (!expoPushToken) {
+      // Handle the null from AsyncStorage properly
+      const storedToken = await AsyncStorage.getItem('expoPushToken');
+      // Convert null to undefined to match the expected type
+      expoPushToken = storedToken || undefined;
     }
+      
+      if (!expoPushToken) {
+        throw new Error('No Expo push token available. Please register for notifications first.');
+      }
 
-    const message = {
-      to: expoPushToken,
-      sound: 'default',
-      title: '🎉 Test Notification',
-      body: 'This is a test notification from your Women Project app!',
-      data: { 
-        screen: 'notifications',
-        type: 'test',
-        timestamp: new Date().toISOString()
-      },
-    };
+      // Rest of the function remains the same...
+      const message = {
+        to: expoPushToken,
+        sound: 'default',
+        title: 'Test Notification',
+        body: 'This is a test notification from your app!',
+        data: { testData: true },
+      };
 
-    const response = await fetch('https://exp.host/--/api/v2/push/send', {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Accept-encoding': 'gzip, deflate',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(message),
-    });
-
-    const result = await response.json();
-    
-    if (response.ok) {
-      console.log('✅ Test notification sent successfully:', result);
-    } else {
-      console.error('❌ Failed to send test notification:', result);
-      throw new Error(result.message || 'Failed to send notification');
+      const response = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Accept-encoding': 'gzip, deflate',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(message),
+      });
+      
+      // Log success
+      console.log('✅ Test notification sent successfully to token:', expoPushToken);
+      
+      return response.json();
+    } catch (error) {
+      console.error('❌ Error sending test notification:', error);
+      throw error;
     }
-  } catch (error) {
-    console.error('❌ Error sending test notification:', error);
-    throw error;
-  }
-};
+  };
 
 // ============================================================================
 // 🚀 AUTOMATIC REGISTRATION METHODS
