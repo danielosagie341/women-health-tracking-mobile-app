@@ -1,4 +1,11 @@
-import { View, Text, StyleSheet } from "react-native";
+import {
+  View,
+  Text,
+  StyleSheet,
+  KeyboardAvoidingView,
+  ScrollView,
+  Platform,
+} from "react-native";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
 import { useBiochemicalData } from "@/context/biochemical_context";
@@ -6,7 +13,7 @@ import { InputBar } from "@/components/InputBar";
 import InfoBubble from "@/components/InfoBubble";
 import Button from "@/components/Button";
 import BackButton from "@/components/BackButton";
-import ProlactinModule from "@/assets/images/science";
+import ProlactinModule from "@/assets/images/prolactin";
 import ProgressDots from "@/components/Progress_Dots";
 
 const ProlactinScreen = () => {
@@ -27,22 +34,30 @@ const ProlactinScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 60 : 0}
+    >
       <View style={styles.header}>
         <BackButton />
         <Text style={styles.headerTitle}>Biochemical Data</Text>
         <View style={{ width: 26 }} />
       </View>
 
-      <ProgressDots background="black" totalSteps={14} currentStep={13} />
+      <ProgressDots background="black" totalSteps={15} currentStep={14} />
 
-      <View style={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.questionContainer}>
           <Text style={styles.questionText}>Prolactin</Text>
-          <InfoBubble infoText="Prolactin is made in a small gland at the back of the brain" />
+          <InfoBubble infoText="It is a hormone that's responsible for lactation, breast development, and hundreds of other bodily functions." />
         </View>
 
-        <View className="my-auto">
+        <View className="my-auto ml-12">
           <ProlactinModule />
         </View>
 
@@ -53,10 +68,10 @@ const ProlactinScreen = () => {
             onChangeText={(text: string) =>
               setProlactin(parseFloat(text) || null)
             }
-            unit="mU/L"
+            unit="mIU/L"
           />
         </View>
-      </View>
+      </ScrollView>
 
       <View style={styles.buttonContainer}>
         <Button
@@ -72,7 +87,7 @@ const ProlactinScreen = () => {
           style={{ button: "flex-1" }}
         />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
@@ -95,6 +110,10 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
     color: "#E1699D",
   },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: "space-around",
+  },
   content: {
     flex: 1,
     justifyContent: "space-around",
@@ -105,7 +124,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    width: '100%',
+    width: "100%",
     marginBottom: 20,
   },
   questionText: {

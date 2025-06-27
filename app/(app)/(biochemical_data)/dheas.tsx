@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text, StyleSheet, KeyboardAvoidingView, ScrollView, Platform } from "react-native";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
 import { useBiochemicalData } from "@/context/biochemical_context";
@@ -25,19 +25,27 @@ const DheasScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 60 : 0}
+    >
       <View style={styles.header}>
         <BackButton />
         <Text style={styles.headerTitle}>Biochemical Data</Text>
         <View style={{ width: 26 }} />
       </View>
 
-      <ProgressDots background="black" totalSteps={21} currentStep={9} />
+      <ProgressDots background="black" totalSteps={15} currentStep={9} />
 
-      <View style={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.questionContainer}>
           <Text style={styles.questionText}>Dehydroepiandrosterone sulfate (DHEAS)</Text>
-          <InfoBubble infoText="It is a hormone produced by adrenal glands and it is responsible for the production of other hormones such as testosterone and estrogen" />
+          <InfoBubble infoText="It is a precursor hormone, which means it can be converted into other hormones like testosterone and estrogen." />
         </View>
 
         <View className="my-auto">
@@ -49,10 +57,10 @@ const DheasScreen = () => {
             placeholder=""
             value={dheas?.toString() || ""}
             onChangeText={(text: string) => setDheas(parseFloat(text) || null)}
-            unit="umol/L"
+            unit="μmol/L"
           />
         </View>
-      </View>
+      </ScrollView>
 
       <View style={styles.buttonContainer}>
         <Button
@@ -68,7 +76,7 @@ const DheasScreen = () => {
           style={{ button: "flex-1" }}
         />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
@@ -90,6 +98,10 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: "bold",
     color: "#E1699D",
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: "space-around",
   },
   content: {
     flex: 1,

@@ -1,4 +1,11 @@
-import { View, Text, StyleSheet } from "react-native";
+import {
+  View,
+  Text,
+  StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+} from "react-native";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
 import { useBiochemicalData } from "@/context/biochemical_context";
@@ -27,60 +34,69 @@ const TriglyceridesScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <BackButton />
-        <Text style={styles.headerTitle}>Biochemical Data</Text>
-        <View style={{ width: 26 }} />
-      </View>
-
-      <ProgressDots background="black" totalSteps={15} currentStep={11} />
-
-      <View style={styles.content}>
-        <View style={styles.questionContainer}>
-          <Text style={styles.questionText}>Triglycerides</Text>
-          <InfoBubble infoText="Triglycerides are a type of fat found in your blood. High levels can increase the risk of heart disease." />
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      style={styles.container}
+    >
+      <ScrollView contentContainerStyle={styles.scrollContainer}>
+        <View style={styles.header}>
+          <BackButton />
+          <Text style={styles.headerTitle}>Biochemical Data</Text>
+          <View style={{ width: 26 }} />
         </View>
 
-        <View className="my-auto">
-          <TriglyceridesModule />
+        <ProgressDots background="black" totalSteps={15} currentStep={11} />
+
+        <View style={styles.content}>
+          <View style={styles.questionContainer}>
+            <Text style={styles.questionText}>Triglycerides</Text>
+            <InfoBubble infoText="Triglycerides are a type of fat found in your blood. High levels can increase the risk of heart disease." />
+          </View>
+
+          <View className="my-auto">
+            <TriglyceridesModule />
+          </View>
+
+          <View style={styles.inputContainer}>
+            <InputBar
+              placeholder=""
+              value={triglycerides?.toString() || ""}
+              onChangeText={(text: string) =>
+                setTriglycerides(parseFloat(text) || null)
+              }
+              unit="mg/dL"
+            />
+          </View>
         </View>
 
-        <View style={styles.inputContainer}>
-          <InputBar
-            placeholder=""
-            value={triglycerides?.toString() || ""}
-            onChangeText={(text: string) =>
-              setTriglycerides(parseFloat(text) || null)
-            }
-            unit="mg/dL"
+        <View style={styles.buttonContainer}>
+          <Button
+            title="Skip"
+            onPress={handleSkip}
+            type="secondary"
+            style={{ button: "flex-1" }}
+          />
+          <View style={{ width: 10 }} />
+          <Button
+            title="Next"
+            onPress={handleNext}
+            style={{ button: "flex-1" }}
           />
         </View>
-      </View>
-
-      <View style={styles.buttonContainer}>
-        <Button
-          title="Skip"
-          onPress={handleSkip}
-          type="secondary"
-          style={{ button: "flex-1" }}
-        />
-        <View style={{ width: 10 }} />
-        <Button
-          title="Next"
-          onPress={handleNext}
-          style={{ button: "flex-1" }}
-        />
-      </View>
-    </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    padding: 20,
     backgroundColor: "#fff",
+  },
+  scrollContainer: {
+    flexGrow: 1,
+    padding: 20,
+    justifyContent: "space-between",
   },
   header: {
     flexDirection: "row",
@@ -98,31 +114,25 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     justifyContent: "space-around",
-    alignItems: "center",
-    width: "100%",
   },
   questionContainer: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    width: '100%',
     marginBottom: 20,
   },
   questionText: {
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: "bold",
-    textAlign: "center",
-    flex: 1,
   },
   inputContainer: {
-    width: "100%",
+    alignItems: "center",
     marginBottom: 20,
   },
   buttonContainer: {
     flexDirection: "row",
     justifyContent: "space-between",
-    width: "100%",
-    paddingVertical: 20,
+    marginTop: 20,
   },
 });
 

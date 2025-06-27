@@ -101,7 +101,7 @@ export default function SettingsPage() {
         </View>
 
         {/* Developer Tokens */}
-        <Pressable
+        {/* <Pressable
           style={styles.settingItem}
           onPress={() => handleNavigation('/(app)/(settings)/dev-tokens')}
         >
@@ -110,7 +110,7 @@ export default function SettingsPage() {
           </View>
           <Text style={styles.settingText}>Test Notifications</Text>
           <Ionicons name="chevron-forward" size={20} color="#ccc" />
-        </Pressable>
+        </Pressable> */}
 
         {/* Delete all data */}
         <Pressable

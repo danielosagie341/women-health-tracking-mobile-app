@@ -22,6 +22,7 @@ import { PeriodCalculationService, type CurrentCycleStatus } from "@/sevices/per
 import { calculateActualPeriodLength, type MonthlyData } from "@/utils/period-length-calculator"; // Added
 import { useAuth } from "@/context/auth_context";
 
+
 const HomePage = () => {
   const currentDate = new Date().toLocaleString("en-US", {
     month: "long",
@@ -42,15 +43,17 @@ const HomePage = () => {
     getOverduePredictedPeriods,
     confirmPeriodOccurred,
     getMonthlyDataFromCache, // Needed for calculateActualPeriodLength
+    saveDeclinedPeriodDay,
+    isDateDeclined,
   } = useUserProfile();
   const { user } = useAuth();
 
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [showConfirmationModal, setShowConfirmationModal] = useState(false);
-  const [overduePeriodsQueue, setOverduePeriodsQueue] = useState<string[]>([]);
-  const [currentOverdueDate, setCurrentOverdueDate] = useState<string | null>(null);
+  type OverdueDay = {date: string, confirmed: boolean};
+  const [overdueDaysQueue, setOverdueDaysQueue] = useState<OverdueDay[]>([]);
+  const [currentOverdueDay, setCurrentOverdueDay] = useState<OverdueDay | null>(null);
   const initialDataLoadedRef = useRef(false); 
-  console.log("dani userProfile", userProfile, user);
 
   // State for data from PeriodCalculationService
   const [currentCycleStatusFromService, setCurrentCycleStatusFromService] = useState<CurrentCycleStatus | null>(null);
@@ -123,24 +126,31 @@ const HomePage = () => {
   }, [user?._id, userProfile?.startDate, userProfile?.cycleLength, userProfile?.periodLength, user?.startDate, user?.cycleLength, user?.periodLength]); // Added userProfile fields to dependencies
 
   useEffect(() => {
-    const checkOverdueConfirmations = async () => {
-      // Use isLoadingCycleStatusService instead of isLoadingCycleDetails
-      if (!isLoadingProfile && !isLoadingCycleStatusService && user?._id && typeof getOverduePredictedPeriods === 'function') {
-        try {
-          console.log("🏠 HOME: Checking for overdue period confirmations...");
-          const overdueList = await getOverduePredictedPeriods();
-          if (overdueList && overdueList.length > 0) {
-            console.log("🏠 HOME: Overdue periods found:", overdueList);
-            setOverduePeriodsQueue(overdueList);
-            setCurrentOverdueDate(overdueList[0]);
-            setShowConfirmationModal(true);
-          } else {
-            console.log("🏠 HOME: No overdue periods found.");
-          }
-        } catch (error) {
-          console.error("🏠 HOME: Error checking overdue confirmations:", error);
+const checkOverdueConfirmations = async () => {
+  if (!isLoadingProfile && !isLoadingCycleStatusService && user?._id && typeof getOverduePredictedPeriods === 'function') {
+    try {
+      console.log("🏠 HOME: Checking for overdue period confirmations...");
+      const overdueList = await getOverduePredictedPeriods();
+      if (overdueList && overdueList.length > 0) {
+        console.log("🏠 HOME: Overdue period days found:", overdueList);
+        
+        // Filter out any days that have already been handled
+        const unhandledDays = overdueList.filter(day => !day.confirmed);
+        
+        if (unhandledDays.length > 0) {
+          setOverdueDaysQueue(unhandledDays);
+          setCurrentOverdueDay(unhandledDays[0]);
+          setShowConfirmationModal(true);
+        } else {
+          console.log("🏠 HOME: All overdue period days have been handled.");
         }
+      } else {
+        console.log("🏠 HOME: No overdue period days found.");
       }
+    } catch (error) {
+      console.error("🏠 HOME: Error checking overdue confirmations:", error);
+    }
+  }
     };
     // Delay this check slightly to allow PeriodCalculationService to load first
     const timer = setTimeout(checkOverdueConfirmations, 500);
@@ -291,40 +301,52 @@ const determineCurrentPeriodStatus = () => {
   };
 
   const handlePeriodConfirmation = async (occurred: boolean) => {
-    if (!currentOverdueDate || typeof confirmPeriodOccurred !== 'function') return;
+    if (!currentOverdueDay || typeof confirmPeriodOccurred !== 'function') return;
+    
     try {
-      // FIX: Force the date string to be parsed as UTC noon to avoid timezone shifts.
-      // "2025-06-23" becomes "2025-06-23T12:00:00.000Z"
-      const dateObject = new Date(`${currentOverdueDate}T12:00:00.000Z`);
+      // Parse the date string
+      const dateObject = new Date(`${currentOverdueDay.date}T12:00:00.000Z`);
 
       if (isNaN(dateObject.getTime())) {
-        console.error("Error confirming period: Invalid date string provided - ", currentOverdueDate);
+        console.error("Error confirming period: Invalid date provided", currentOverdueDay);
         Alert.alert("Error", "Invalid date for confirmation. Please try again.");
         return;
       }
 
       if (occurred) {
-        const periodLength = userProfile?.periodLength || 4;
-        const endDate = new Date(dateObject);
-        endDate.setDate(dateObject.getDate() + periodLength - 1);
-        await confirmPeriodOccurred(dateObject, endDate);
+        // User confirmed this day is a period day
+        await confirmPeriodOccurred(dateObject, dateObject);
+        console.log(`User confirmed period day: ${currentOverdueDay.date}`);
       } else {
-        console.log(`User reported period did NOT occur on ${currentOverdueDate}`);
-        // If you have a function to mark a prediction as incorrect, call it here.
-        // e.g., await markPredictionAsIncorrect(dateObject);
+        console.log(`User reported NO period on ${currentOverdueDay.date}`);
+        
+        // IMPORTANT: Persist the declined date
+        if (typeof saveDeclinedPeriodDay === 'function') {
+          await saveDeclinedPeriodDay(currentOverdueDay.date);
+        }
+      }
+      
+      // In-memory handling remains the same
+      const updatedQueue = [...overdueDaysQueue];
+      const currentIndex = updatedQueue.findIndex(day => day.date === currentOverdueDay.date);
+      
+      if (currentIndex !== -1) {
+        updatedQueue[currentIndex].confirmed = true;
+        setOverdueDaysQueue(updatedQueue);
       }
 
-      const remainingPeriods = overduePeriodsQueue.slice(1);
-      setOverduePeriodsQueue(remainingPeriods);
-      if (remainingPeriods.length > 0) {
-        setCurrentOverdueDate(remainingPeriods[0]);
+      // Find the next unconfirmed day
+      const nextUnconfirmedDay = updatedQueue.find(day => !day.confirmed);
+
+      if (nextUnconfirmedDay) {
+        setCurrentOverdueDay(nextUnconfirmedDay);
       } else {
-        setCurrentOverdueDate(null);
-        setShowConfirmationModal(false); 
-        await refreshData(); 
+        setCurrentOverdueDay(null);
+        setShowConfirmationModal(false);
+        await refreshData();
       }
     } catch (error) {
-      console.error("Error confirming period:", error);
+      console.error("Error confirming period day:", error);
       Alert.alert("Error", "Failed to save confirmation. Please try again.");
     }
   };
@@ -530,12 +552,13 @@ const determineCurrentPeriodStatus = () => {
           </TouchableOpacity>
         </View>
       </View>
-      <PeriodConfirmationModal
-        visible={showConfirmationModal}
-        predictedDate={currentOverdueDate || ""}
-        onConfirm={handlePeriodConfirmation}
-        onClose={handleCloseModal}
-      />
+     
+<PeriodConfirmationModal
+  visible={showConfirmationModal}
+  predictedDate={currentOverdueDay ? currentOverdueDay.date : ""}
+  onConfirm={handlePeriodConfirmation}
+  onClose={handleCloseModal}
+/>
     </ScrollView>
   );
 };

@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text, StyleSheet, KeyboardAvoidingView, ScrollView, Platform } from "react-native";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
 import { useBiochemicalData } from "@/context/biochemical_context";
@@ -27,7 +27,11 @@ const HdlCholesterolScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 60 : 0}
+    >
       <View style={styles.header}>
         <BackButton />
         <Text style={styles.headerTitle}>Biochemical Data</Text>
@@ -36,7 +40,11 @@ const HdlCholesterolScreen = () => {
 
       <ProgressDots background="black" totalSteps={15} currentStep={12} />
 
-      <View style={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.questionContainer}>
           <Text style={styles.questionText}>HDL Cholesterol</Text>
           <InfoBubble infoText="HDL (High-Density Lipoprotein) is often called 'good' cholesterol. It helps remove other forms of cholesterol from your bloodstream." />
@@ -56,7 +64,7 @@ const HdlCholesterolScreen = () => {
             unit="mg/dL"
           />
         </View>
-      </View>
+      </ScrollView>
 
       <View style={styles.buttonContainer}>
         <Button
@@ -72,7 +80,7 @@ const HdlCholesterolScreen = () => {
           style={{ button: "flex-1" }}
         />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
@@ -94,6 +102,10 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: "bold",
     color: "#E1699D",
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: "space-around",
   },
   content: {
     flex: 1,

@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text, StyleSheet, KeyboardAvoidingView, ScrollView, Platform } from "react-native";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
 import { useBiochemicalData } from "@/context/biochemical_context";
@@ -6,7 +6,7 @@ import { InputBar } from "@/components/InputBar";
 import InfoBubble from "@/components/InfoBubble";
 import Button from "@/components/Button";
 import BackButton from "@/components/BackButton";
-import FshModule from "@/assets/images/beaker-chemistry-yellow";
+import FshModule from "@/assets/images/fsh";
 import ProgressDots from "@/components/Progress_Dots";
 
 const FshScreen = () => {
@@ -25,7 +25,11 @@ const FshScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 60 : 0}
+    >
       <View style={styles.header}>
         <BackButton />
         <Text style={styles.headerTitle}>Biochemical Data</Text>
@@ -34,7 +38,11 @@ const FshScreen = () => {
 
       <ProgressDots background="black" totalSteps={15} currentStep={4} />
 
-      <View style={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.questionContainer}>
           <Text style={styles.questionText}>Follicle Stimulating Hormone (FSH)</Text>
           <InfoBubble infoText="FSH is a hormone produced by the anterior pituitary in response to gonadotropin releasing hormone from the hypothalamus" />
@@ -52,7 +60,7 @@ const FshScreen = () => {
             unit="U/L"
           />
         </View>
-      </View>
+      </ScrollView>
 
       <View style={styles.buttonContainer}>
         <Button
@@ -68,7 +76,7 @@ const FshScreen = () => {
           style={{ button: "flex-1" }}
         />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
@@ -90,6 +98,10 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: "bold",
     color: "#E1699D",
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: "space-around",
   },
   content: {
     flex: 1,

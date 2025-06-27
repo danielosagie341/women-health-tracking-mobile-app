@@ -163,9 +163,9 @@ export const registerForPushNotificationsAsync = async (): Promise<string | null
       console.log('🆔 Using Expo Project ID for push token:', projectId);
 
       if (!projectId) {
-        console.error('🚨 CRITICAL: Expo Project ID is missing in app.json (extra.eas.projectId). Cannot get push token.');
-        // Alert.alert('Configuration Error', 'Push notification setup is incomplete. Project ID missing.');
-        return null;
+        const errorMessage = 'Expo Project ID is missing. This is required for push notifications in preview and production builds. Ensure that your project is linked to an EAS project and the projectId is present in eas.json.';
+        console.error(`🚨 CRITICAL: ${errorMessage}`);
+        throw new Error(errorMessage);
       }
 
       console.log('📡 Requesting Expo Push Token with Project ID:', projectId);

@@ -5,7 +5,6 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Alert
 } from 'react-native';
 
 interface PeriodConfirmationModalProps {
@@ -21,36 +20,51 @@ const PeriodConfirmationModal: React.FC<PeriodConfirmationModalProps> = ({
   onConfirm,
   predictedDate
 }) => {
-  const handleConfirm = (occurred: boolean) => {
-    onConfirm(occurred);
-    // Don't auto-close here - let parent handle modal state
+  // Format the date for display (e.g., "Jun 15, 2025")
+  const formatDate = (dateString: string) => {
+    if (!dateString) return "Unknown date";
+    
+    try {
+      const date = new Date(dateString);
+      if (isNaN(date.getTime())) return "Invalid date";
+      
+      return date.toLocaleDateString('en-US', { 
+        month: 'short', 
+        day: 'numeric',
+        year: date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined 
+      });
+    } catch (error) {
+      console.error("Error formatting date:", error);
+      return "Invalid date";
+    }
   };
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType="fade"
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
         <View style={styles.modal}>
           <Text style={styles.title}>Period Confirmation</Text>
+          
           <Text style={styles.message}>
-            Did your period start on {new Date(predictedDate).toLocaleDateString()}?
+            Did you have your period on {formatDate(predictedDate)}?
           </Text>
           
           <View style={styles.buttonContainer}>
             <TouchableOpacity
               style={[styles.button, styles.yesButton]}
-              onPress={() => handleConfirm(true)}
+              onPress={() => onConfirm(true)}
             >
               <Text style={styles.buttonText}>Yes</Text>
             </TouchableOpacity>
             
             <TouchableOpacity
               style={[styles.button, styles.noButton]}
-              onPress={() => handleConfirm(false)}
+              onPress={() => onConfirm(false)}
             >
               <Text style={styles.buttonText}>No</Text>
             </TouchableOpacity>
@@ -60,7 +74,7 @@ const PeriodConfirmationModal: React.FC<PeriodConfirmationModalProps> = ({
             style={styles.remindLaterButton}
             onPress={onClose}
           >
-            <Text style={styles.remindLaterText}>Remind me later</Text>
+            <Text style={styles.remindLaterText}>Ask Me Later</Text>
           </TouchableOpacity>
         </View>
       </View>

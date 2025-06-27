@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, Image } from "react-native";
+import { View, Text, StyleSheet, Image, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
 import { useBiochemicalData } from "@/context/biochemical_context";
@@ -6,7 +6,7 @@ import { InputBar } from "@/components/InputBar";
 import InfoBubble from "@/components/InfoBubble";
 import Button from "@/components/Button";
 import BackButton from "@/components/BackButton";
-import LhModule from "@/assets/images/beaker-chemistry-red";
+import LhModule from "@/assets/images/lh";
 import ProgressDots from "@/components/Progress_Dots";
 
 const LhScreen = () => {
@@ -25,7 +25,11 @@ const LhScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 60 : 0}
+    >
       <View style={styles.header}>
         <BackButton />
         <Text style={styles.headerTitle}>Biochemical Data</Text>
@@ -34,7 +38,11 @@ const LhScreen = () => {
 
       <ProgressDots background="black" totalSteps={15} currentStep={3} />
 
-      <View style={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.questionContainer}>
           <Text style={styles.questionText}>Luteinizing Hormone (LH)</Text>
           <InfoBubble infoText="LH is crucial for ovulation. In PCOS, LH levels may be elevated compared to FSH. Normal levels in the follicular phase are typically 2.4-12.6 IU/L." />
@@ -52,7 +60,7 @@ const LhScreen = () => {
             unit=""
           />
         </View>
-      </View>
+      </ScrollView>
 
       <View style={styles.buttonContainer}>
         <Button
@@ -68,7 +76,7 @@ const LhScreen = () => {
           style={{ button: "flex-1" }}
         />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
@@ -91,6 +99,10 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
     color: "#E1699D",
   },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: "space-around",
+  },
   content: {
     flex: 1,
     justifyContent: "space-around",
@@ -101,7 +113,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    width: "100%",
+    width: '100%',
     marginBottom: 20,
   },
   questionText: {

@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text, StyleSheet, KeyboardAvoidingView, ScrollView, Platform } from "react-native";
 import React, { useState, useEffect } from "react";
 import { useRouter } from "expo-router";
 import { useBiochemicalData } from "@/context/biochemical_context";
@@ -33,65 +33,72 @@ const FaiScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <BackButton />
-        <Text style={styles.headerTitle}>Biochemical Data</Text>
-        <View style={{ width: 26 }} />
-      </View>
-
-      <ProgressDots background="black" totalSteps={15} currentStep={2} />
-
-      <View style={styles.content}>
-        <View style={styles.questionContainer}>
-          <Text style={styles.questionText}>Free Androgen Index (FAI)</Text>
-          <InfoBubble infoText="FAI is calculated by the Total Testosterone by SHGB multiplied by 100" />
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      style={styles.container}
+    >
+      <ScrollView contentContainerStyle={styles.scrollContainer}>
+        <View style={styles.header}>
+          <BackButton />
+          <Text style={styles.headerTitle}>Biochemical Data</Text>
+          <View style={{ width: 26 }} />
         </View>
 
-        <View className="my-auto">
-          <ChemistryLabBlue />
+        <ProgressDots background="black" totalSteps={15} currentStep={2} />
+
+        <View style={styles.content}>
+          <View style={styles.questionContainer}>
+            <Text style={styles.questionText}>Free Androgen Index (FAI)</Text>
+            <InfoBubble infoText="FAI is calculated by the Total Testosterone by SHGB multiplied by 100" />
+          </View>
+
+          <View className="my-auto">
+            <ChemistryLabBlue />
+          </View>
+
+          <View style={styles.inputContainer}>
+            <InputBar
+              value={fai?.toString() || ""}
+              onChangeText={(text: string) => setFai(parseFloat(text) || null)}
+              unit="(Total Testosterone/Sex Hormone-Binding Globulin) * 100"
+              editable={!biochemicalData.totalTestosterone || !biochemicalData.shbg}
+            />
+          </View>
         </View>
 
-        <View style={styles.inputContainer}>
-          <InputBar
-            value={fai?.toString() || ""}
-            onChangeText={(text: string) => setFai(parseFloat(text) || null)}
-            unit="(Total Testosterone/Sex Hormone-Binding Globulin) * 100"
-            editable={!biochemicalData.totalTestosterone || !biochemicalData.shbg}
+        <View style={styles.buttonContainer}>
+          <Button
+            title="Skip"
+            onPress={handleSkip}
+            type="secondary"
+            style={{ button: "flex-1" }}
+          />
+          <View style={{ width: 10 }} />
+          <Button
+            title="Next"
+            onPress={handleNext}
+            style={{ button: "flex-1" }}
           />
         </View>
-      </View>
-
-      <View style={styles.buttonContainer}>
-        <Button
-          title="Skip"
-          onPress={handleSkip}
-          type="secondary"
-          style={{ button: "flex-1" }}
-        />
-        <View style={{ width: 10 }} />
-        <Button
-          title="Next"
-          onPress={handleNext}
-          style={{ button: "flex-1" }}
-        />
-      </View>
-    </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    padding: 20,
     backgroundColor: "#fff",
+  },
+  scrollContainer: {
+    flexGrow: 1,
+    padding: 20,
   },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     width: "100%",
-    paddingTop: 40,
     paddingBottom: 20,
   },
   headerTitle: {

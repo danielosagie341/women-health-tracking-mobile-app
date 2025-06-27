@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text, StyleSheet, KeyboardAvoidingView, ScrollView, Platform } from "react-native";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
 import { useBiochemicalData } from "@/context/biochemical_context";
@@ -6,7 +6,7 @@ import { InputBar } from "@/components/InputBar";
 import InfoBubble from "@/components/InfoBubble";
 import Button from "@/components/Button";
 import BackButton from "@/components/BackButton";
-import ChemistryLabBlue from "@/assets/images/chemistry-lab-blue";
+import Progesterone from "@/assets/images/progesterone";
 import ProgressDots from "@/components/Progress_Dots";
 
 const ProgesteroneScreen = () => {
@@ -27,7 +27,11 @@ const ProgesteroneScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 60 : 0}
+    >
       <View style={styles.header}>
         <BackButton />
         <Text style={styles.headerTitle}>Biochemical Data</Text>
@@ -36,18 +40,23 @@ const ProgesteroneScreen = () => {
 
       <ProgressDots background="black" totalSteps={15} currentStep={7} />
 
-      <View style={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.questionContainer}>
           <Text style={styles.questionText}>Progesterone</Text>
-          <InfoBubble infoText="SHGB is a reproductive hormone produced by the liver that plays a vital role in both male and female reproductive health" />
+          <InfoBubble infoText="It is a hormone that plays a key role in the menstrual cycle and pregnancy." />
         </View>
 
         <View className="my-auto">
-          <ChemistryLabBlue />
+          <Progesterone />
         </View>
 
         <View style={styles.inputContainer}>
           <InputBar
+            placeholder=""
             value={progesterone?.toString() || ""}
             onChangeText={(text: string) =>
               setProgesterone(parseFloat(text) || null)
@@ -55,7 +64,7 @@ const ProgesteroneScreen = () => {
             unit="nmol/L"
           />
         </View>
-      </View>
+      </ScrollView>
 
       <View style={styles.buttonContainer}>
         <Button
@@ -71,7 +80,7 @@ const ProgesteroneScreen = () => {
           style={{ button: "flex-1" }}
         />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
@@ -93,6 +102,10 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: "bold",
     color: "#E1699D",
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: "space-around",
   },
   content: {
     flex: 1,

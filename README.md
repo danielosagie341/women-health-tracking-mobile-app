@@ -337,11 +337,3 @@ Enhanced the communication between the frontend React Native application and the
 - **feat**: Implemented fallback mechanisms for offline data storage
 - **docs**: Added code documentation for backend integration points
 
-
-
-
-
-
-
-
-

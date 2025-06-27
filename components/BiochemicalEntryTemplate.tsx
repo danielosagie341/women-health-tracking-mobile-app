@@ -1,5 +1,5 @@
 import React, { ReactNode, useState } from 'react';
-import { View, Text, StyleSheet, Image, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, Image, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import Button from './Button';
 import BackButton from './BackButton';
@@ -61,64 +61,71 @@ const BiochemicalEntryTemplate: React.FC<BiochemicalEntryTemplateProps> = ({
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
-      <View style={styles.header}>
-        <BackButton />
-        <Text style={styles.headerTitle}>PCOS Diagnosis</Text>
-      </View>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: COLORS.white }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.contentContainer}
+      >
+        <View style={styles.header}>
+          <BackButton />
+          <Text style={styles.headerTitle}>PCOS Diagnosis</Text>
+        </View>
 
-      <View style={styles.content}>
-        <Text style={styles.pageTitle}>{pageTitle}</Text>
-        <Text style={styles.pageSubTitle}>
-          {shortName} <Text style={styles.units}>({units})</Text>
-        </Text>
+        <View style={styles.content}>
+          <Text style={styles.pageTitle}>{pageTitle}</Text>
+          <Text style={styles.pageSubTitle}>
+            {shortName} <Text style={styles.units}>({units})</Text>
+          </Text>
 
-        <InfoBubble infoText={infoText} />
+          <InfoBubble infoText={infoText} />
 
-        <Image source={imageSource} style={styles.image} resizeMode="contain" />
+          <Image source={imageSource} style={styles.image} resizeMode="contain" />
 
-        {children ? (
-          children
-        ) : (
-          <CustomNumberInput
-            type="number"
-            value={value ?? 0} // Pass 0 for null, component expects a number
-            onValueChange={handleValueChange}
-            placeholder={units}
-          />
-        )}
-      </View>
+          {children ? (
+            children
+          ) : (
+            <CustomNumberInput
+              type="number"
+              value={value ?? 0} // Pass 0 for null, component expects a number
+              onValueChange={handleValueChange}
+              placeholder={units}
+            />
+          )}
+        </View>
 
-      <View style={styles.footer}>
-        <Button
-          title={isLastPage ? 'Finish' : 'Next'}
-          onPress={handleNext}
-          style={{ button: 'w-full mb-4' }}
-        />
-        {onSkip && (
+        <View style={styles.footer}>
           <Button
-            title="I don't have this result"
-            onPress={handleSkip}
-            type="secondary"
+            title={isLastPage ? 'Finish' : 'Next'}
+            onPress={handleNext}
             style={{ button: 'w-full mb-4' }}
           />
-        )}
-        {isFirstPage && (
-          <Button
-            title="I don't have any of these results"
-            onPress={() => router.push('/(app)/(pcos)/bodyAnalysis' as any)}
-            type="secondary"
-            style={{ button: 'w-full' }}
-          />
-        )}
-      </View>
-    </ScrollView>
+          {onSkip && (
+            <Button
+              title="I don't have this result"
+              onPress={handleSkip}
+              type="secondary"
+              style={{ button: 'w-full mb-4' }}
+            />
+          )}
+          {isFirstPage && (
+            <Button
+              title="I don't have any of these results"
+              onPress={() => router.push('/(app)/(pcos)/bodyAnalysis' as any)}
+              type="secondary"
+              style={{ button: 'w-full' }}
+            />
+          )}
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
     backgroundColor: COLORS.white,
   },
   contentContainer: {

@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text, StyleSheet, KeyboardAvoidingView, ScrollView, Platform } from "react-native";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
 import { useBiochemicalData } from "@/context/biochemical_context";
@@ -6,7 +6,7 @@ import { InputBar } from "@/components/InputBar";
 import InfoBubble from "@/components/InfoBubble";
 import Button from "@/components/Button";
 import BackButton from "@/components/BackButton";
-import Biologist from "@/assets/images/biologist";
+import Weights from "@/assets/images/weights";
 import ProgressDots from "@/components/Progress_Dots";
 
 const ShbgScreen = () => {
@@ -25,7 +25,11 @@ const ShbgScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 60 : 0}
+    >
       <View style={styles.header}>
         <BackButton />
         <Text style={styles.headerTitle}>Biochemical Data</Text>
@@ -34,14 +38,18 @@ const ShbgScreen = () => {
 
       <ProgressDots background="black" totalSteps={15} currentStep={1} />
 
-      <View style={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.questionContainer}>
           <Text style={styles.questionText}>Sex Hormone-Binding Globulin (SHGB)</Text>
-          <InfoBubble infoText="SHBG binds to testosterone, affecting its availability. In PCOS, SHBG levels are often low, which can contribute to symptoms of high androgens. Normal levels are typically between 18 and 144 nmol/L." />
+          <InfoBubble infoText="It is a protein that binds to sex hormones, and can give an indication of how much testosterone is actively available in the body." />
         </View>
 
         <View className="my-auto">
-          <Biologist />
+          <Weights />
         </View>
 
         <View style={styles.inputContainer}>
@@ -52,7 +60,7 @@ const ShbgScreen = () => {
             unit="nmol/L"
           />
         </View>
-      </View>
+      </ScrollView>
 
       <View style={styles.buttonContainer}>
         <Button
@@ -68,7 +76,7 @@ const ShbgScreen = () => {
           style={{ button: "flex-1" }}
         />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
@@ -90,6 +98,10 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: "bold",
     color: "#E1699D",
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: "space-around",
   },
   content: {
     flex: 1,

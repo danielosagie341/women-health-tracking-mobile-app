@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
 import React, { useState } from "react";
 import { useRouter } from "expo-router";
 import { useBiochemicalData } from "@/context/biochemical_context";
@@ -27,7 +27,11 @@ const TotalCholesterolScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 60 : 0}
+    >
       <View style={styles.header}>
         <BackButton />
         <Text style={styles.headerTitle}>Biochemical Data</Text>
@@ -36,7 +40,11 @@ const TotalCholesterolScreen = () => {
 
       <ProgressDots background="black" totalSteps={15} currentStep={13} />
 
-      <View style={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.questionContainer}>
           <Text style={styles.questionText}>Total Cholesterol</Text>
           <InfoBubble infoText="Total cholesterol is the overall measure of cholesterol in your blood, including LDL and HDL." />
@@ -56,7 +64,7 @@ const TotalCholesterolScreen = () => {
             unit="mg/dL"
           />
         </View>
-      </View>
+      </ScrollView>
 
       <View style={styles.buttonContainer}>
         <Button
@@ -72,7 +80,7 @@ const TotalCholesterolScreen = () => {
           style={{ button: "flex-1" }}
         />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
@@ -95,6 +103,10 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
     color: "#E1699D",
   },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: "space-around",
+  },
   content: {
     flex: 1,
     justifyContent: "space-around",
@@ -105,7 +117,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    width: "100%",
+    width: '100%',
     marginBottom: 20,
   },
   questionText: {

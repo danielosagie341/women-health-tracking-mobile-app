@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
 import React, { useState, useEffect } from "react";
 import { useRouter } from "expo-router";
 import { useBiochemicalData } from "@/context/biochemical_context";
@@ -6,7 +6,7 @@ import { InputBar } from "@/components/InputBar";
 import InfoBubble from "@/components/InfoBubble";
 import Button from "@/components/Button";
 import BackButton from "@/components/BackButton";
-import ChemistryLabBlue from "@/assets/images/chemistry-lab-blue";
+import LhFsh from "@/assets/images/lh_fsh";
 import ProgressDots from "@/components/Progress_Dots";
 
 const LhFshRatioScreen = () => {
@@ -35,7 +35,11 @@ const LhFshRatioScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={Platform.OS === "ios" ? 60 : 0}
+    >
       <View style={styles.header}>
         <BackButton />
         <Text style={styles.headerTitle}>Biochemical Data</Text>
@@ -44,14 +48,18 @@ const LhFshRatioScreen = () => {
 
       <ProgressDots background="black" totalSteps={15} currentStep={6} />
 
-      <View style={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.questionContainer}>
           <Text style={styles.questionText}>Luteinizing Hormone (LH) : Follicle Stimulating Hormone (FSH)</Text>
           <InfoBubble infoText="LH : FSH is the ratio between Luteinizing Hormone and Follicle Stimulating Hormone" />
         </View>
 
         <View className="my-auto">
-          <ChemistryLabBlue />
+          <LhFsh />
         </View>
 
         <View style={styles.inputContainer}>
@@ -64,7 +72,7 @@ const LhFshRatioScreen = () => {
             editable={!biochemicalData.lh || !biochemicalData.fsh}
           />
         </View>
-      </View>
+      </ScrollView>
 
       <View style={styles.buttonContainer}>
         <Button
@@ -80,7 +88,7 @@ const LhFshRatioScreen = () => {
           style={{ button: "flex-1" }}
         />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
@@ -103,6 +111,10 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
     color: "#E1699D",
   },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: "space-around",
+  },
   content: {
     flex: 1,
     justifyContent: "space-around",
@@ -113,7 +125,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    width: "100%",
+    width: '100%',
     marginBottom: 20,
   },
   questionText: {

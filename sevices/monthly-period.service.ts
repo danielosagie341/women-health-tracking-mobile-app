@@ -764,7 +764,7 @@ interface UserCycleSettings {
 export const updateUserCycleSettings = async (
   userId: string,
   settings: UserCycleSettings
-): Promise<any | null> => { // Return type can be more specific if backend response is known
+): Promise<any | null> => {
   try {
     logUserIdDebug(userId, "updateUserCycleSettings");
     const token = await getValidatedToken("updateUserCycleSettings");
@@ -773,16 +773,20 @@ export const updateUserCycleSettings = async (
     const payload: any = {};
     if (settings.cycleLength !== undefined) payload.cycleLength = settings.cycleLength;
     if (settings.periodLength !== undefined) payload.periodLength = settings.periodLength;
-    // Backend expects cycleStartDate for the last period start date
-    if (settings.startDate !== undefined) payload.cycleStartDate = settings.startDate; 
+    if (settings.startDate !== undefined) payload.cycleStartDate = settings.startDate;
+    
+    // Add userId to the payload as seen in the Postman examples
+    payload.userId = userId;
 
     if (Object.keys(payload).length === 0) {
         console.log("No settings to update for updateUserCycleSettings.");
-        return null; // Or return current settings if needed
+        return null;
     }
 
-    const response = await fetch(`${API_URL}/cycle-data/${userId}`, { // Endpoint from context
-      method: "PUT",
+    console.log(`🔄 Updating cycle data for user ${userId} with payload:`, payload);
+    
+    const response = await fetch(`${API_URL}/cycle-data/${userId}`, {
+      method: "PATCH", // Use PATCH as shown in your Postman example
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
@@ -797,10 +801,24 @@ export const updateUserCycleSettings = async (
     }
 
     const responseData = await response.json();
-    console.log("🔧 User cycle settings updated successfully:", responseData);
-    return responseData.data; // Assuming backend returns { success: true, data: updatedSettings }
-  } catch (error: any) {
-    console.error("Error updating user cycle settings:", error.message);
-    throw error; // Re-throw for the caller to handle
+    console.log("✅ User cycle settings updated successfully:", responseData);
+    
+    // After PATCH, fetch the latest data to ensure we have the most current values
+    const getResponse = await fetch(`${API_URL}/cycle-data/${userId}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      }
+    });
+    
+    if (getResponse.ok) {
+      const freshData = await getResponse.json();
+      console.log("✅ Fetched latest cycle data after update:", freshData);
+      return freshData.data;
+    }
+    
+    return responseData.data;
+  } catch (error) {
+    console.error("Error updating user cycle settings:", error);
+    return null;
   }
 };
