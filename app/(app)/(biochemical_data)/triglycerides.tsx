@@ -59,12 +59,11 @@ const TriglyceridesScreen = () => {
 
           <View style={styles.inputContainer}>
             <InputBar
-              placeholder=""
+              placeholder="mg/dL"
               value={triglycerides?.toString() || ""}
               onChangeText={(text: string) =>
                 setTriglycerides(parseFloat(text) || null)
               }
-              unit="mg/dL"
             />
           </View>
         </View>

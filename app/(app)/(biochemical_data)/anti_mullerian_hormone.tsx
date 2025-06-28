@@ -12,12 +12,14 @@ import ProgressDots from "@/components/Progress_Dots";
 const AntiMullerianHormoneScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [amh, setAmh] = useState<number | null>(
-    biochemicalData.amh
+  const [amh, setAmh] = useState<string>(
+    biochemicalData.amh?.toString() || ""
   );
 
   const handleNext = () => {
-    updateBiochemicalData({ amh });
+    updateBiochemicalData({
+      amh: amh.trim() === "" ? null : parseFloat(amh),
+    });
     router.push("/(app)/(biochemical_data)/17_hydroxyprogesterone");
   };
 
@@ -52,11 +54,10 @@ const AntiMullerianHormoneScreen = () => {
 
           <View style={styles.inputContainer}>
             <InputBar
-              value={amh?.toString() || ""}
-              onChangeText={(text: string) =>
-                setAmh(parseFloat(text) || null)
-              }
-              unit="pmol/L"
+              value={amh}
+              onChangeText={setAmh}
+              placeholder="pmol/L"
+              type="number"
             />
           </View>
         </View>

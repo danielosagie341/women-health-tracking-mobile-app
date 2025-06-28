@@ -12,12 +12,14 @@ import ProgressDots from "@/components/Progress_Dots";
 const AndrostenedioneScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [androstenedione, setAndrostenedione] = useState<number | null>(
-    biochemicalData.androstenedione
+  const [androstenedione, setAndrostenedione] = useState<string>(
+    biochemicalData.androstenedione?.toString() || ""
   );
 
   const handleNext = () => {
-    updateBiochemicalData({ androstenedione });
+    updateBiochemicalData({
+      androstenedione: androstenedione.trim() === "" ? null : parseFloat(androstenedione),
+    });
     router.push("/(app)/(biochemical_data)/anti_mullerian_hormone");
   };
 
@@ -52,12 +54,10 @@ const AndrostenedioneScreen = () => {
 
           <View style={styles.inputContainer}>
             <InputBar
-              placeholder=""
-              value={androstenedione?.toString() || ""}
-              onChangeText={(text: string) =>
-                setAndrostenedione(parseFloat(text) || null)
-              }
-              unit="nmol/L"
+              value={androstenedione}
+              onChangeText={setAndrostenedione}
+              placeholder="nmol/L"
+              type="number"
             />
           </View>
         </View>

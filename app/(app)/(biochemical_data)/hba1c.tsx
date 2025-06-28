@@ -54,10 +54,10 @@ const Hba1cScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
-            placeholder=""
             value={hba1c?.toString() || ""}
             onChangeText={(text: string) => setHba1c(parseFloat(text) || null)}
-            unit="%"
+            placeholder="%"
+            type="number"
           />
         </View>
       </ScrollView>

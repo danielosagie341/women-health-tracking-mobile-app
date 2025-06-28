@@ -845,30 +845,24 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
           <View style={[styles.legendColor, { backgroundColor: PHASE_COLORS.menstrual }]} />
           <Text style={styles.legendText}>Historical Periods</Text>
         </View>
-        
         {isPredictionsEnabled && predictivePeriodDates.length > 0 && (
           <View style={styles.legendItem}>
-            <View style={[styles.legendColor, { backgroundColor: `rgba(255, 0, 0, 0.175)` }]} />
+            <View style={[styles.legendColor, { backgroundColor: `red` }]} />
             <Text style={styles.legendText}>Predicted Periods</Text>
           </View>
         )}
-
         {allFertilityDates.length > 0 && (
-          <>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendColor, { backgroundColor: PHASE_COLORS.ovulation }]} />
-              <Text style={styles.legendText}>Ovulation</Text>
-            </View>
-          </>
+          <View style={styles.legendItem}>
+            <View style={[styles.legendColor, { backgroundColor: PHASE_COLORS.ovulation }]} />
+            <Text style={styles.legendText}>Ovulation</Text>
+          </View>
         )}
-
         {!isViewingHistorical && (
-          <View style={styles.legendInfo}>
-            <Text style={styles.legendSubtext}>
-              {isPredictionsEnabled ? 
-                "Predictions based on your cycle history" :
-                "Enable predictions in settings to see future dates"
-              }
+          <View style={styles.legendInfoEnhanced}>
+            <Text style={styles.legendSubtextEnhanced}>
+              {isPredictionsEnabled
+                ? "Predictions are based on your cycle history and tracked data."
+                : "Enable predictions in settings to see future dates and fertility windows."}
             </Text>
           </View>
         )}
@@ -1056,6 +1050,31 @@ const styles = StyleSheet.create({
     color: '#888',
     textAlign: 'center',
     marginTop: 4,
+  },
+  legendInfoEnhanced: {
+    width: '100%',
+    marginTop: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: '#F7F2FA',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E0D6EB',
+    shadowColor: '#9976A7',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  legendSubtextEnhanced: {
+    fontSize: 13,
+    color: '#6B4F8A',
+    textAlign: 'center',
+    fontWeight: '500',
+    lineHeight: 18,
+    letterSpacing: 0.1,
   },
   calendarContainer: {
     flex: 1,

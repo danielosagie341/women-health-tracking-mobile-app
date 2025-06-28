@@ -57,12 +57,12 @@ const FreeTestosteroneScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
-            placeholder=""
             value={freeTestosterone?.toString() || ""}
             onChangeText={(text: string) =>
               setFreeTestosterone(parseFloat(text) || null)
             }
-            unit="pg/mL"
+            placeholder="pg/mL"
+            type="number"
           />
         </View>
       </ScrollView>

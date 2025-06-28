@@ -12,14 +12,14 @@ import ChemistryLabYellow from "@/assets/images/beaker-chemistry-yellow";
 const OestradiolScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [estradiol, setEstradiol] = useState<number | null>(
-    biochemicalData.estradiol
-  );
-
-  const handleNext = () => {
-    updateBiochemicalData({ estradiol });
-    router.push("/(app)/(biochemical_data)/dheas");
-  };
+  const [estradiol, setEstradiol] = useState<string>(biochemicalData.estradiol?.toString() || "");
+    
+      const handleNext = () => {
+        updateBiochemicalData({
+          dheas: estradiol.trim() === "" ? null : parseFloat(estradiol),
+        });
+        router.push("/(app)/(biochemical_data)/dheas");
+      };
 
   const handleSkip = () => {
     updateBiochemicalData({ estradiol: null });
@@ -56,11 +56,10 @@ const OestradiolScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
-            value={estradiol?.toString() || ""}
-            onChangeText={(text: string) =>
-              setEstradiol(parseFloat(text) || null)
-            }
-            unit="pmol/L"
+            value={estradiol}
+            onChangeText={setEstradiol}
+            placeholder="pmol/L"
+            type="number"
           />
         </View>
       </ScrollView>

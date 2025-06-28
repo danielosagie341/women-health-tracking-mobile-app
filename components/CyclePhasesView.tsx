@@ -385,11 +385,6 @@ const CyclePhasesView = () => {
     <View style={[styles.container, { minHeight: 200 }]}>
       <Text style={styles.title}>
         Cycle Phases
-        {currentCycleStatus.confidence && (
-          <Text style={styles.confidence}>
-            {' '}(Confidence: {currentCycleStatus.confidence})
-          </Text>
-        )}
       </Text>
       <View style={styles.phasesContainer}>
         {phases.map((phase, index) => {

@@ -12,10 +12,14 @@ import ProgressDots from "@/components/Progress_Dots";
 const LhScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [lh, setLh] = useState<number | null>(biochemicalData.lh);
+  // Use string state for input
+  const [lh, setLh] = useState<string>(
+    biochemicalData.lh !== null && biochemicalData.lh !== undefined ? biochemicalData.lh.toString() : ""
+  );
 
   const handleNext = () => {
-    updateBiochemicalData({ lh });
+    const parsedLh = lh.trim() === "" ? null : parseFloat(lh);
+    updateBiochemicalData({ lh: isNaN(parsedLh as number) ? null : parsedLh });
     router.push("/(app)/(biochemical_data)/fsh");
   };
 
@@ -54,10 +58,10 @@ const LhScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
+            value={lh}
+            onChangeText={setLh}
             placeholder="U/L"
-            value={lh?.toString() || ""}
-            onChangeText={(text: string) => setLh(parseFloat(text) || null)}
-            unit=""
+            type="number"
           />
         </View>
       </ScrollView>
@@ -102,12 +106,6 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     justifyContent: "space-around",
-  },
-  content: {
-    flex: 1,
-    justifyContent: "space-around",
-    alignItems: "center",
-    width: "100%",
   },
   questionContainer: {
     flexDirection: "row",

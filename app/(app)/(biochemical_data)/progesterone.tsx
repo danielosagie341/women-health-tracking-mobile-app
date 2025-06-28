@@ -12,15 +12,15 @@ import ProgressDots from "@/components/Progress_Dots";
 const ProgesteroneScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [progesterone, setProgesterone] = useState<number | null>(
-    biochemicalData.progesterone
-  );
-
-  const handleNext = () => {
-    updateBiochemicalData({ progesterone });
-    router.push("/(app)/(biochemical_data)/oestradiol");
-  };
-
+   const [progesterone, setProgesterone] = useState<string>(biochemicalData.progesterone?.toString() || "");
+  
+    const handleNext = () => {
+      updateBiochemicalData({
+        dheas: progesterone.trim() === "" ? null : parseFloat(progesterone),
+      });
+      router.push("/(app)/(biochemical_data)/oestradiol");
+    };
+  
   const handleSkip = () => {
     updateBiochemicalData({ progesterone: null });
     router.push("/(app)/(biochemical_data)/oestradiol");
@@ -56,12 +56,10 @@ const ProgesteroneScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
-            placeholder=""
-            value={progesterone?.toString() || ""}
-            onChangeText={(text: string) =>
-              setProgesterone(parseFloat(text) || null)
-            }
-            unit="nmol/L"
+            placeholder="nmol/L"
+            value={progesterone}
+            onChangeText={setProgesterone}
+            type="number"
           />
         </View>
       </ScrollView>

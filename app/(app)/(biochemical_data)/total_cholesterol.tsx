@@ -12,12 +12,14 @@ import ProgressDots from "@/components/Progress_Dots";
 const TotalCholesterolScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [totalCholesterol, setTotalCholesterol] = useState<number | null>(
-    biochemicalData.totalCholesterol
+  const [totalCholesterol, setTotalCholesterol] = useState<string>(
+    biochemicalData.totalCholesterol?.toString() || ""
   );
 
   const handleNext = () => {
-    updateBiochemicalData({ totalCholesterol });
+    updateBiochemicalData({
+      totalCholesterol: totalCholesterol.trim() === "" ? null : parseFloat(totalCholesterol),
+    });
     router.push("/(app)/(biochemical_data)/free_testosterone");
   };
 
@@ -56,12 +58,10 @@ const TotalCholesterolScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
-            placeholder=""
-            value={totalCholesterol?.toString() || ""}
-            onChangeText={(text: string) =>
-              setTotalCholesterol(parseFloat(text) || null)
-            }
-            unit="mg/dL"
+            value={totalCholesterol}
+            onChangeText={setTotalCholesterol}
+            placeholder="mg/dL"
+            type="number"
           />
         </View>
       </ScrollView>

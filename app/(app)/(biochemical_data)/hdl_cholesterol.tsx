@@ -56,12 +56,12 @@ const HdlCholesterolScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
-            placeholder=""
             value={hdlCholesterol?.toString() || ""}
             onChangeText={(text: string) =>
               setHdlCholesterol(parseFloat(text) || null)
             }
-            unit="mg/dL"
+            placeholder="mg/dL"
+            type="number"
           />
         </View>
       </ScrollView>

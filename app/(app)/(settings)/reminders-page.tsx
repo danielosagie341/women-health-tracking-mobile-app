@@ -78,18 +78,18 @@ export default function RemindersPage() {
         
         if (responseText.includes('404') || responseText.includes('Not Found')) {
           console.error('❌ This appears to be a 404 error - endpoint doesn\'t exist');
-          Alert.alert(
+          console.log(
             '❌ API Error', 
             'The notification preferences endpoint was not found. Please check if the backend server is running correctly.'
           );
         } else if (responseText.includes('500') || responseText.includes('Internal Server Error')) {
           console.error('❌ This appears to be a 500 server error');
-          Alert.alert(
+          console.log(
             '❌ Server Error', 
             'The backend server encountered an internal error. Please try again later.'
           );
         } else {
-          Alert.alert(
+          console.log(
             '❌ Unexpected Response', 
             'The server returned an unexpected response format. Please check the server logs.'
           );
@@ -102,7 +102,7 @@ export default function RemindersPage() {
       try {
         data = JSON.parse(responseText);
       } catch (parseError) {
-        Alert.alert(
+        console.log(
           '❌ Parse Error', 
           'Failed to parse the server response. The response format might be incorrect.'
         );

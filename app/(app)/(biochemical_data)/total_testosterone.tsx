@@ -6,14 +6,24 @@ import { useBiochemicalData } from "../../../context/BiochemicalDataContext";
 
 const TotalTestosteronePage = () => {
   const { biochemicalData, setBiochemicalData } = useBiochemicalData();
+  const [totalTestosterone, setTotalTestosterone] = React.useState<string>(
+    biochemicalData.total_testosterone?.toString() || ""
+  );
 
-  const handleNext = (value: number | null) => {
-    setBiochemicalData({ ...biochemicalData, total_testosterone: value });
+  const handleNext = () => {
+    setBiochemicalData({
+      ...biochemicalData,
+      total_testosterone:
+        totalTestosterone.trim() === "" ? null : parseFloat(totalTestosterone),
+    });
     router.push("/(app)/(biochemical_data)/free_testosterone" as any);
   };
 
   const handleSkip = () => {
-    setBiochemicalData({ ...biochemicalData, total_testosterone: null });
+    setBiochemicalData({
+      ...biochemicalData,
+      total_testosterone: null,
+    });
     router.push("/(app)/(biochemical_data)/free_testosterone" as any);
   };
 
@@ -26,7 +36,8 @@ const TotalTestosteronePage = () => {
       units="ng/dL"
       infoText="This measures all testosterone in the blood. High levels are a key sign of hyperandrogenism in PCOS."
       imageSource={require("../../../assets/images/Camera")}
-      value={biochemicalData.total_testosterone}
+      value={totalTestosterone}
+      setValue={setTotalTestosterone}
     />
   );
 };

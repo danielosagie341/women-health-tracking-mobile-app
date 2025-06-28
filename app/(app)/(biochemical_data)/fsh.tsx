@@ -12,10 +12,14 @@ import ProgressDots from "@/components/Progress_Dots";
 const FshScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [fsh, setFsh] = useState<number | null>(biochemicalData.fsh);
+  // Use string state for input
+  const [fsh, setFsh] = useState<string>(
+    biochemicalData.fsh !== null && biochemicalData.fsh !== undefined ? biochemicalData.fsh.toString() : ""
+  );
 
   const handleNext = () => {
-    updateBiochemicalData({ fsh });
+    const parsedFsh = fsh.trim() === "" ? null : parseFloat(fsh);
+    updateBiochemicalData({ fsh: isNaN(parsedFsh as number) ? null : parsedFsh });
     router.push("/(app)/(biochemical_data)/lh_fsh_ratio");
   };
 
@@ -54,10 +58,9 @@ const FshScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
-            placeholder=""
-            value={fsh?.toString() || ""}
-            onChangeText={(text: string) => setFsh(parseFloat(text) || null)}
-            unit="U/L"
+            value={fsh}
+            onChangeText={setFsh}
+            placeholder="U/L"
           />
         </View>
       </ScrollView>
@@ -103,17 +106,11 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: "space-around",
   },
-  content: {
-    flex: 1,
-    justifyContent: "space-around",
-    alignItems: "center",
-    width: "100%",
-  },
   questionContainer: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    width: '100%',
+    width: "100%",
     marginBottom: 20,
   },
   questionText: {

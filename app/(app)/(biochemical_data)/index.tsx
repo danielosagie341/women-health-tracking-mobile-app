@@ -12,12 +12,15 @@ import ProgressDots from "@/components/Progress_Dots";
 const TestosteroneScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [totalTestosterone, setTotalTestosterone] = useState<number | null>(
-    biochemicalData.totalTestosterone
-  );
+const [totalTestosterone, setTotalTestosterone] = useState<string>(
+  biochemicalData.totalTestosterone?.toString() || ""
+);
 
   const handleNext = () => {
-    updateBiochemicalData({ totalTestosterone });
+    updateBiochemicalData({
+    totalTestosterone:
+      totalTestosterone.trim() === "" ? null : parseFloat(totalTestosterone),
+  });
     router.push("/(app)/(biochemical_data)/shbg");
   };
 
@@ -56,12 +59,10 @@ const TestosteroneScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
-            placeholder=""
             value={totalTestosterone?.toString() || ""}
-            onChangeText={(text: string) =>
-              setTotalTestosterone(parseFloat(text) || null)
-            }
-            unit="nmol/L"
+            onChangeText={setTotalTestosterone}
+            placeholder="nmol/L"
+            type="number"
           />
         </View>
       </ScrollView>

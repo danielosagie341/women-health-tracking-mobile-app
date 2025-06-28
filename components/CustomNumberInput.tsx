@@ -14,7 +14,7 @@ interface CustomNumberInputProps {
   bgColor?: string;
   placeholder?: string;
   textColor?: string;
-  value: number | RatioValue; // Accepts either a single number or a ratio
+  value: string | RatioValue; // Accepts either a string or a ratio
   onValueChange: (value: string | RatioValue) => void; // Callback function
 }
 
@@ -29,8 +29,8 @@ const CustomNumberInput: React.FC<CustomNumberInputProps> = ({
   placeholder,
   onValueChange,
 }) => {
-  // For number type, always convert number to string.
-  const numberValue = typeof value === "number" ? value.toString() : "";
+  // For number type, always use string value.
+  const numberValue = typeof value === "string" ? value : "";
 
   // For ratio, ensure we always have an object.
   const ratioValue: RatioValue = typeof value === "object" ? value : { left: "", right: "" };
@@ -56,7 +56,7 @@ const CustomNumberInput: React.FC<CustomNumberInputProps> = ({
         <TextInput
           style={[styles.input, { color: textColor }]}
           keyboardType="numeric"
-          placeholder="nmol/L"
+          placeholder={placeholder}
           placeholderTextColor="gray"
           textAlign="right"
           value={numberValue}

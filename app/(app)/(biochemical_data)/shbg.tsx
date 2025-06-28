@@ -12,12 +12,19 @@ import ProgressDots from "@/components/Progress_Dots";
 const ShbgScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [shbg, setShbg] = useState<number | null>(biochemicalData.shbg);
+  // Use string state for input, default to empty string if null/undefined
+  const [shbg, setShbg] = useState<string>(
+    biochemicalData.shbg?.toString() || ""
+  );
 
-  const handleNext = () => {
-    updateBiochemicalData({ shbg });
+    const handleNext = () => {
+    updateBiochemicalData({
+    shbg:
+      shbg.trim() === "" ? null : parseFloat(shbg),
+  });
     router.push("/(app)/(biochemical_data)/fai");
   };
+
 
   const handleSkip = () => {
     updateBiochemicalData({ shbg: null });
@@ -54,10 +61,10 @@ const ShbgScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
-            placeholder=""
-            value={shbg?.toString() || ""}
-            onChangeText={(text: string) => setShbg(parseFloat(text) || null)}
-            unit="nmol/L"
+            placeholder="nmol/L"
+            value={shbg}
+            onChangeText={setShbg}
+            type="number"
           />
         </View>
       </ScrollView>

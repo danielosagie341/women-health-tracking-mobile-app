@@ -290,11 +290,6 @@ const CycleCalendarScreen = () => {
         <View style={styles.detailsContainer}>
           <Text style={styles.detailsTitle}>
             Your Cycle Details
-            {displayData.confidence && (
-              <Text style={{ fontSize: 14, color: '#666', fontWeight: 'normal' }}>
-                {' '}(Confidence: {displayData.confidence})
-              </Text>
-            )}
           </Text>
           
           <View style={styles.detailsRow}>

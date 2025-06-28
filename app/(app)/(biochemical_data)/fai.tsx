@@ -12,20 +12,28 @@ import ProgressDots from "@/components/Progress_Dots";
 const FaiScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [fai, setFai] = useState<number | null>(biochemicalData.fai);
+   const [fai, setFai] = useState<string>(
+      biochemicalData.fai?.toString() || ""
+    );
+
+    
+    const handleNext = () => {
+    updateBiochemicalData({
+    fai:
+      fai.trim() === "" ? null : parseFloat(fai),
+  });
+    router.push("/(app)/(biochemical_data)/lh");
+  };
 
   useEffect(() => {
     const { totalTestosterone, shbg } = biochemicalData;
     if (totalTestosterone && shbg) {
       const calculatedFai = (totalTestosterone / shbg) * 100;
-      setFai(parseFloat(calculatedFai.toFixed(2)));
+      setFai(calculatedFai.toFixed(2));
     }
   }, [biochemicalData.totalTestosterone, biochemicalData.shbg]);
 
-  const handleNext = () => {
-    updateBiochemicalData({ fai });
-    router.push("/(app)/(biochemical_data)/lh");
-  };
+ 
 
   const handleSkip = () => {
     updateBiochemicalData({ fai: null });
@@ -58,9 +66,10 @@ const FaiScreen = () => {
 
           <View style={styles.inputContainer}>
             <InputBar
-              value={fai?.toString() || ""}
-              onChangeText={(text: string) => setFai(parseFloat(text) || null)}
-              unit="(Total Testosterone/Sex Hormone-Binding Globulin) * 100"
+              value={fai}
+              onChangeText={setFai}
+              placeholder="FAI"
+              type="number"
               editable={!biochemicalData.totalTestosterone || !biochemicalData.shbg}
             />
           </View>

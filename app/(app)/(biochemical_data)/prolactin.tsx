@@ -19,14 +19,14 @@ import ProgressDots from "@/components/Progress_Dots";
 const ProlactinScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [prolactin, setProlactin] = useState<number | null>(
-    biochemicalData.prolactin
-  );
-
-  const handleNext = () => {
-    updateBiochemicalData({ prolactin });
-    router.push("/(app)/(biochemical_data)/tsh");
-  };
+  const [prolactin, setProlactin] = useState<string>(biochemicalData.prolactin?.toString() || "");
+      
+        const handleNext = () => {
+          updateBiochemicalData({
+            dheas: prolactin.trim() === "" ? null : parseFloat(prolactin),
+          });
+          router.push("/(app)/(biochemical_data)/tsh");
+        };
 
   const handleSkip = () => {
     updateBiochemicalData({ prolactin: null });
@@ -63,12 +63,10 @@ const ProlactinScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
-            placeholder=""
-            value={prolactin?.toString() || ""}
-            onChangeText={(text: string) =>
-              setProlactin(parseFloat(text) || null)
-            }
-            unit="mIU/L"
+            placeholder="mIU/L"
+            value={prolactin}
+            onChangeText={setProlactin}
+            type="number"
           />
         </View>
       </ScrollView>

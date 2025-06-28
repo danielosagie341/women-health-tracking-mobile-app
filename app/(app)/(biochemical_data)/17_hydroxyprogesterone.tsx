@@ -12,12 +12,14 @@ import ProgressDots from "@/components/Progress_Dots";
 const HydroxyprogesteroneScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [ohp17, setOhp17] = useState<number | null>(
-    biochemicalData.ohp17
+  const [ohp17, setOhp17] = useState<string>(
+    biochemicalData.ohp17?.toString() || ""
   );
 
   const handleNext = () => {
-    updateBiochemicalData({ ohp17 });
+    updateBiochemicalData({
+      ohp17: ohp17.trim() === "" ? null : parseFloat(ohp17),
+    });
     router.push("/(app)/(biochemical_data)/prolactin");
   };
 
@@ -52,11 +54,10 @@ const HydroxyprogesteroneScreen = () => {
 
           <View style={styles.inputContainer}>
             <InputBar
-              value={ohp17?.toString() || ""}
-              onChangeText={(text: string) =>
-                setOhp17(parseFloat(text) || null)
-              }
-              unit="nmol/L"
+              value={ohp17}
+              onChangeText={setOhp17}
+              placeholder="nmol/L"
+              type="number"
             />
           </View>
         </View>

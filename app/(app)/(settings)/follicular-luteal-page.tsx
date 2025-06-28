@@ -136,39 +136,6 @@ const FollicularLutealPage = () => {
           </View>
         </View>
 
-        
-        {/* Current Phase Info - Now showing real data */}
-        <View style={[styles.currentPhaseCard, 
-          currentPhase === 'Luteal' ? styles.lutealCard : styles.follicularCard
-        ]}>
-          <Text style={styles.currentPhaseTitle}>Your Current Phase</Text>
-          <Text style={styles.currentPhaseText}>
-            {isLoading 
-              ? 'Loading phase information...'
-              : `${currentPhase} Phase - Day ${cycleDay} of your cycle`
-            }
-          </Text>
-          
-          <Text style={styles.phaseDescription}>
-            {isLoading 
-              ? 'Please wait while we calculate your current cycle phase...'
-              : currentPhase === 'Follicular' 
-                ? 'The follicular phase starts on the first day of menstruation and ends when you start to ovulate. This is when your body prepares for a potential pregnancy.'
-                : currentPhase === 'Luteal'
-                ? 'The luteal phase happens after ovulation and before your period starts. During this phase, the uterine lining thickens in preparation for a fertilized egg.'
-                : currentPhase === 'Menstrual'
-                ? 'You are currently in your menstrual phase. This is when the lining of the uterus is shed through the vagina.'
-                : currentPhase === 'Ovulatory' || currentPhase === 'Most Fertile'
-                ? 'You are in your most fertile phase. This is the optimal time for conception as ovulation is occurring or about to occur.'
-                : 'Your cycle phase information is being calculated based on your period tracking data.'
-            }
-            {currentCycleStatus.confidence && !isLoading && (
-              <Text style={{ fontSize: 12, color: '#666', fontStyle: 'italic' }}>
-                {'\n\n'}Confidence level: {currentCycleStatus.confidence}
-              </Text>
-            )}
-          </Text>
-        </View>
       </ScrollView>
     </SafeAreaView>
   );

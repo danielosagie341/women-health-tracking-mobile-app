@@ -12,10 +12,12 @@ import ProgressDots from "@/components/Progress_Dots";
 const DheasScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [dheas, setDheas] = useState<number | null>(biochemicalData.dheas);
+  const [dheas, setDheas] = useState<string>(biochemicalData.dheas?.toString() || "");
 
   const handleNext = () => {
-    updateBiochemicalData({ dheas });
+    updateBiochemicalData({
+      dheas: dheas.trim() === "" ? null : parseFloat(dheas),
+    });
     router.push("/(app)/(biochemical_data)/androstenedione");
   };
 
@@ -44,7 +46,7 @@ const DheasScreen = () => {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.questionContainer}>
-          <Text style={styles.questionText}>Dehydroepiandrosterone sulfate (DHEAS)</Text>
+          <Text style={styles.questionText}>Dehydroepiandrosterone Sulfate (DHEAS)</Text>
           <InfoBubble infoText="It is a precursor hormone, which means it can be converted into other hormones like testosterone and estrogen." />
         </View>
 
@@ -54,10 +56,10 @@ const DheasScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
-            placeholder=""
-            value={dheas?.toString() || ""}
-            onChangeText={(text: string) => setDheas(parseFloat(text) || null)}
-            unit="μmol/L"
+            value={dheas}
+            onChangeText={setDheas}
+            placeholder="μmol/L"
+            type="number"
           />
         </View>
       </ScrollView>

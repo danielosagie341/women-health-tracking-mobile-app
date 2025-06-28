@@ -12,12 +12,14 @@ import ProgressDots from "@/components/Progress_Dots";
 const FastingGlucoseScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [fastingGlucose, setFastingGlucose] = useState<number | null>(
-    biochemicalData.fastingGlucose
+  const [fastingGlucose, setFastingGlucose] = useState<string>(
+    biochemicalData.fastingGlucose?.toString() || ""
   );
 
   const handleNext = () => {
-    updateBiochemicalData({ fastingGlucose });
+    updateBiochemicalData({
+      fastingGlucose: fastingGlucose.trim() === "" ? null : parseFloat(fastingGlucose),
+    });
     router.push("/(app)/(biochemical_data)/fasting_insulin");
   };
 
@@ -52,12 +54,10 @@ const FastingGlucoseScreen = () => {
 
           <View style={styles.inputContainer}>
             <InputBar
-              placeholder=""
-              value={fastingGlucose?.toString() || ""}
-              onChangeText={(text: string) =>
-                setFastingGlucose(parseFloat(text) || null)
-              }
-              unit="mg/dL"
+              value={fastingGlucose}
+              onChangeText={setFastingGlucose}
+              placeholder="mg/dL"
+              type="number"
             />
           </View>
         </View>

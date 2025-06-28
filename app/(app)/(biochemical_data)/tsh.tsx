@@ -12,14 +12,15 @@ import ProgressDots from "@/components/Progress_Dots";
 const TSHScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [tsh, setTsh] = useState<number | null>(
-    biochemicalData.tsh
-  );
+  const [tsh, setTsh] = useState<string>(biochemicalData.tsh?.toString() || "");
+        
+          const handleNext = () => {
+            updateBiochemicalData({
+              dheas: tsh.trim() === "" ? null : parseFloat(tsh),
+            });
+            router.push("/(app)/(pcos)/data-selection-screen");
+          };
 
-  const handleNext = () => {
-    updateBiochemicalData({ tsh });
-    router.push("/(app)/(pcos)/data-selection-screen");
-  };
 
   const handleSkip = () => {
     updateBiochemicalData({ tsh: null });
@@ -56,11 +57,10 @@ const TSHScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
-            value={tsh?.toString() || ""}
-            onChangeText={(text: string) =>
-              setTsh(parseFloat(text) || null)
-            }
-            unit="mu/L"
+            value={tsh}
+            onChangeText={setTsh}
+            placeholder="mU/L"
+            type="number"
           />
         </View>
       </ScrollView>

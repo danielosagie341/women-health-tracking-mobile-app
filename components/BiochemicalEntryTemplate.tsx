@@ -1,4 +1,4 @@
-import React, { ReactNode, useState } from 'react';
+import React, { ReactNode } from 'react';
 import { View, Text, StyleSheet, Image, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import Button from './Button';
@@ -18,7 +18,8 @@ interface BiochemicalEntryTemplateProps {
   children?: ReactNode;
   isLastPage?: boolean;
   isFirstPage?: boolean;
-  value: number | null;
+  value: string; // CHANGED from number | null to string
+  setValue: (v: string) => void; // NEW prop for controlled input
 }
 
 const BiochemicalEntryTemplate: React.FC<BiochemicalEntryTemplateProps> = ({
@@ -32,26 +33,13 @@ const BiochemicalEntryTemplate: React.FC<BiochemicalEntryTemplateProps> = ({
   children,
   isLastPage = false,
   isFirstPage = false,
-  value: initialValue,
+  value,
+  setValue,
 }) => {
   const router = useRouter();
-  const [value, setValue] = useState<number | null>(initialValue);
-
-  const handleValueChange = (newValue: string | { left: string; right: string }) => {
-    if (typeof newValue === 'string') {
-      if (newValue === '') {
-        setValue(null);
-      } else {
-        const parsed = parseFloat(newValue);
-        if (!isNaN(parsed)) {
-          setValue(parsed);
-        }
-      }
-    }
-  };
 
   const handleNext = () => {
-    onSave(value);
+    onSave(value.trim() === "" ? null : parseFloat(value));
   };
 
   const handleSkip = () => {
@@ -89,8 +77,8 @@ const BiochemicalEntryTemplate: React.FC<BiochemicalEntryTemplateProps> = ({
           ) : (
             <CustomNumberInput
               type="number"
-              value={value ?? 0} // Pass 0 for null, component expects a number
-              onValueChange={handleValueChange}
+              value={value}
+              onValueChange={setValue}
               placeholder={units}
             />
           )}

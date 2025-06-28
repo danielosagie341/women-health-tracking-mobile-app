@@ -10,17 +10,15 @@ interface InputBarProps {
   width?: number | string;
   value: string;
   onChangeText: (text: string) => void;
-  unit?: string;
   editable?: boolean;
 }
 
-const InputBar: React.FC<InputBarProps> = ({ 
-  type = "text", 
-  placeholder = "", 
-  width = "100%", 
-  value = "", 
+const InputBar: React.FC<InputBarProps> = ({
+  type = "text",
+  placeholder = "",
+  width = "100%",
+  value = "",
   onChangeText = () => {},
-  unit,
   editable = true,
 }) => {
   const [countryCode, setCountryCode] = useState<CountryCode>("GB");
@@ -30,7 +28,18 @@ const InputBar: React.FC<InputBarProps> = ({
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
 
   const handlePhoneInput = (text: string) => {
-    let formattedText = text.replace(/[^0-9]/g, "").slice(0, 15); // Strictly max 15 digits
+    let formattedText = text.replace(/[^0-9]/g, "").slice(0, 15);
+    onChangeText(formattedText);
+  };
+
+  const handleNumberInput = (text: string) => {
+    // Allow only numbers and a single decimal point
+    let formattedText = text.replace(/[^0-9.]/g, '');
+    // Prevent multiple decimals
+    const parts = formattedText.split('.');
+    if (parts.length > 2) {
+      formattedText = parts[0] + '.' + parts.slice(1).join('');
+    }
     onChangeText(formattedText);
   };
 
@@ -43,12 +52,12 @@ const InputBar: React.FC<InputBarProps> = ({
     setShowDatePicker(false);
     if (date) {
       setSelectedDate(date);
-      onChangeText(date.toISOString().split("T")[0]); // Format as YYYY-MM-DD
+      onChangeText(date.toISOString().split("T")[0]);
     }
   };
 
   return (
-    <View style={[styles.inputContainer]}>
+    <View style={[styles.inputContainer, { width: "100%" }]}>
       {type === "tel" && (
         <TouchableOpacity onPress={() => setShowCountryPicker(true)} style={styles.countryPicker}>
           <Flag size={18} color="#4CAF50" />
@@ -57,27 +66,39 @@ const InputBar: React.FC<InputBarProps> = ({
       )}
 
       <TextInput
-        style={[styles.input, type === "weight" || type === "height" || type === "bmi" || unit ? { flexGrow: 2.5 } : {}]}
-        keyboardType={type === "number" || type === "weight" || type === "height" || type === "bmi" ? "numeric" : type === "tel" ? "phone-pad" : "default"}
-        placeholder={placeholder}
-        placeholderTextColor="#9976A7"
-        value={selectedDate ? selectedDate.toDateString() : value}
-        onChangeText={type === "tel" ? handlePhoneInput : onChangeText}
-        editable={type === "date" ? false : editable} // Prevent manual input for date field
-      />
-
-      {type === "weight" && <Text style={styles.unit}>kg</Text>}
-      {type === "height" && <Text style={styles.unit}>cm</Text>}
-      {type === "bmi" && <Text style={styles.unit}>BMI</Text>}
-      {unit && <Text style={styles.unit}>{unit}</Text>}
-
+        style={[styles.input, { textAlign: "right" }]}
+        keyboardType={
+          type === "number" ||
+          type === "weight" ||
+          type === "height" ||
+          type === "bmi"
+            ? "decimal-pad"
+            : type === "tel"
+            ? "phone-pad"
+            : "default"
+        }
+          placeholder={placeholder}
+          placeholderTextColor="#9976A7"
+          value={selectedDate ? selectedDate.toDateString() : value}
+          onChangeText={
+            type === "tel"
+              ? handlePhoneInput
+              : type === "number" ||
+                type === "weight" ||
+                type === "height" ||
+                type === "bmi"
+              ? handleNumberInput
+              : onChangeText
+          }
+          editable={type === "date" ? false : editable}
+          inputMode={type === "number" ? "decimal" : undefined}
+        />
 
       {type === "date" && (
         <>
           <TouchableOpacity onPress={() => setShowDatePicker(true)} style={styles.iconRight}>
             <Calendar size={30} color="#9976A7" />
           </TouchableOpacity>
-
           {showDatePicker && (
             <View style={styles.datePickerWrapper}>
               <DateTimePicker
@@ -85,16 +106,14 @@ const InputBar: React.FC<InputBarProps> = ({
                 mode="date"
                 display={Platform.OS === "ios" ? "spinner" : "calendar"}
                 onChange={handleDateChange}
-                textColor="#fff" // ✅ iOS only
+                textColor="#fff"
               />
             </View>
           )}
-
         </>
       )}
 
-
-      {type === "tel" &&
+      {type === "tel" && (
         <CountryPicker
           visible={showCountryPicker}
           withFilter
@@ -105,7 +124,7 @@ const InputBar: React.FC<InputBarProps> = ({
           onClose={() => setShowCountryPicker(false)}
           countryCode={countryCode}
         />
-      }
+      )}
     </View>
   );
 };
@@ -147,25 +166,14 @@ const styles = StyleSheet.create({
     position: "absolute",
     bottom: 90,
     width: "100%",
-    textDecorationColor: "black",
     backgroundColor: "#9976A7",
     borderTopLeftRadius: 30,
-    borderTopRightRadius: 30, 
+    borderTopRightRadius: 30,
     borderBottomLeftRadius: 30,
     borderBottomRightRadius: 30,
     padding: 10,
     zIndex: 10,
-    elevation: 10, // Android shadow
-  },
-  unit: {
-    fontSize: 17,
-    fontWeight: "500",
-    color: "000",
-    opacity: 0.4,
-    marginLeft: 10,
-    textAlign: "right",
-    flexGrow: 0.5,
-    flexShrink: 1,
+    elevation: 10,
   },
 });
 

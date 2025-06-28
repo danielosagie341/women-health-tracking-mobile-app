@@ -12,22 +12,26 @@ import ProgressDots from "@/components/Progress_Dots";
 const LhFshRatioScreen = () => {
   const router = useRouter();
   const { biochemicalData, updateBiochemicalData } = useBiochemicalData();
-  const [lhFshRatio, setLhFshRatio] = useState<number | null>(
-    biochemicalData.lhFshRatio
+  const [lhFshRatio, setLhFshRatio] = useState<string>(
+    biochemicalData.lhFshRatio !== null && biochemicalData.lh !== undefined ? biochemicalData.lhFshRatio.toString() : ""
   );
 
+        const handleNext = () => {
+    updateBiochemicalData({
+    lhFshRatio:
+      lhFshRatio.trim() === "" ? null : parseFloat(lhFshRatio),
+  });
+    router.push("/(app)/(biochemical_data)/progesterone");
+  };
+  
   useEffect(() => {
     const { lh, fsh } = biochemicalData;
     if (lh && fsh) {
       const calculatedLhFshRatio = lh / fsh;
-      setLhFshRatio(parseFloat(calculatedLhFshRatio.toFixed(2)));
+      setLhFshRatio(calculatedLhFshRatio.toFixed(2));
     }
   }, [biochemicalData.lh, biochemicalData.fsh]);
 
-  const handleNext = () => {
-    updateBiochemicalData({ lhFshRatio });
-    router.push("/(app)/(biochemical_data)/progesterone");
-  };
 
   const handleSkip = () => {
     updateBiochemicalData({ lhFshRatio: null });
@@ -64,11 +68,9 @@ const LhFshRatioScreen = () => {
 
         <View style={styles.inputContainer}>
           <InputBar
-            value={lhFshRatio?.toString() || ""}
-            onChangeText={(text: string) =>
-              setLhFshRatio(parseFloat(text) || null)
-            }
-            unit=""
+            value={lhFshRatio}
+            onChangeText={ setLhFshRatio}
+            type="number"
             editable={!biochemicalData.lh || !biochemicalData.fsh}
           />
         </View>

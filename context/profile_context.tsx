@@ -77,15 +77,21 @@ const extractNumberValue = (value: any): number => {
     return 0; 
 };
 
-const groupDatesByMonth = (dates: Date[]): Record<string, Date[]> => {
+const groupDatesByMonth = (dates: (Date | string)[]): Record<string, Date[]> => {
   return dates.reduce((acc, date) => {
-    const year = date.getFullYear();
-    const month = date.getMonth() + 1;
+    // Convert string to Date if needed
+    const d = typeof date === "string" ? new Date(date) : date;
+    if (!(d instanceof Date) || isNaN(d.getTime())) {
+      console.warn("groupDatesByMonth: Skipping invalid date", date);
+      return acc;
+    }
+    const year = d.getFullYear();
+    const month = d.getMonth() + 1;
     const key = `${year}-${month}`;
     if (!acc[key]) {
       acc[key] = [];
     }
-    acc[key].push(date);
+    acc[key].push(d);
     return acc;
   }, {} as Record<string, Date[]>);
 };
@@ -167,16 +173,19 @@ const formatToEndOfDayUTCString = (date: Date): string => {
 };
   
 const getDatesInRange = (startDate: Date, endDate: Date): Date[] => {
+  if (!(startDate instanceof Date) || isNaN(startDate.getTime())) {
+    console.warn("getDatesInRange: Invalid startDate", startDate);
+    return [];
+  }
+  if (!(endDate instanceof Date) || isNaN(endDate.getTime())) {
+    console.warn("getDatesInRange: Invalid endDate", endDate);
+    return [];
+  }
   const dates: Date[] = [];
-  // Use UTC methods to avoid local timezone interference.
-  // This creates a date at midnight UTC for the start date.
-  let currentDate = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate()));
-  const lastDate = new Date(Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth(), endDate.getUTCDate()));
-
-  while (currentDate <= lastDate) {
+  let currentDate = new Date(startDate);
+  while (currentDate <= endDate) {
     dates.push(new Date(currentDate));
-    // Use setUTCDate to advance the day correctly in UTC.
-    currentDate.setUTCDate(currentDate.getUTCDate() + 1);
+    currentDate.setDate(currentDate.getDate() + 1);
   }
   return dates;
 };
@@ -1737,6 +1746,11 @@ const generateAndSavePredictions = async (
   // ====================================================================
   // CORE PERIOD TRACKING AND SAVING LOGIC
   // ====================================================================
+
+  
+  // Adapter to match the expected saveMonthlyData signature
+
+  
 const saveMonthlyRecordToBackend = async (recordToSave: MonthlyPeriodRecord): Promise<MonthlyPeriodRecord | null> => {
     if (!user?._id) {
       Alert.alert("Error", "User not identified. Cannot save data.");
@@ -2006,6 +2020,207 @@ const saveMonthlyRecordToBackend = async (recordToSave: MonthlyPeriodRecord): Pr
       console.error("Failed to save monthly record to backend:", error);
     }
     return null;
+};
+
+  const saveMonthlyDataAdapter = async (data: MonthlyPeriodRecord): Promise<MonthlyPeriodRecord | null> => {
+  return saveMonthlyRecordToBackend(data);
+};
+  
+const confirmPeriodOccurred = async (startDate: Date, endDate: Date): Promise<boolean> => {
+  console.log(`🔮 CONTEXT: confirmPeriodOccurred called with startDate: ${startDate.toISOString()}, endDate: ${endDate.toISOString()}, periodLength: ${userProfile?.periodLength}`);
+
+  if (!user?._id) {
+    console.error("❌ CONTEXT: confirmPeriodOccurred - User ID not found. Cannot confirm period.");
+    return false;
+  }
+
+  // Get the previous period start date for cycle length calculation
+  const previousPeriodStartDateString = await getMostRecentHistoricalDateForPredictions();
+
+  if (startDate > endDate) {
+    console.error("❌ CONTEXT: confirmPeriodOccurred - Start date cannot be after end date.");
+    return false;
+  }
+
+  // OPTIMIZATION: Single day confirmation case
+  if (startDate.getTime() === endDate.getTime()) {
+    console.log(`✨ CONTEXT: Single day period confirmation for ${formatDateToLocalYMD(startDate)}`);
+    
+    // For a single day, we can optimize by just setting that one day directly
+    const success = await saveDailyCycleData(startDate, { 
+      isPeriodDay: true,
+      isManualEntry: true,
+      notes: 'Confirmed from period confirmation modal'
+    });
+    
+    if (success) {
+      console.log(`✅ CONTEXT: Successfully confirmed single period day: ${formatDateToLocalYMD(startDate)}`);
+      
+      // If we have a previous period start date, we can update cycle length
+      if (previousPeriodStartDateString) {
+        const previousPeriodStartDate = parseDateString(previousPeriodStartDateString);
+        
+        if (!isNaN(previousPeriodStartDate.getTime()) && startDate > previousPeriodStartDate) {
+          const diffTime = Math.abs(startDate.getTime() - previousPeriodStartDate.getTime());
+          const newCycleLength = Math.round(diffTime / (1000 * 60 * 60 * 24));
+          
+          if (newCycleLength >= 10 && newCycleLength <= 100) {
+            console.log(`🔢 CONTEXT: Single day confirmation - calculated new cycle length: ${newCycleLength} days.`);
+            try {
+              // Update the cycle length directly with the API
+              const token = await AsyncStorage.getItem("userToken");
+              if (token) {
+                const payload = {
+                  userId: user._id,
+                  cycleLength: newCycleLength,
+                  periodLength: userProfile.periodLength || 4,
+                  cycleStartDate: startDate.toISOString(),
+                };
+                
+                const response = await fetch(`https://woost-backend-server.onrender.com/api/v1/period/${user._id}`, {
+                  method: "PATCH",
+                  headers: {
+                    Authorization: `Bearer ${token}`,
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify(payload),
+                });
+                
+                if (response.ok) {
+                  console.log(`✅ CONTEXT: Single day confirmation - cycle length updated to ${newCycleLength}`);
+                  updateUserProfile({ 
+                    ...userProfile, 
+                    cycleLength: newCycleLength,
+                    periodLength: 1
+                  });
+                } else {
+                  console.error("❌ CONTEXT: Single day confirmation - failed to update cycle length on server:", await response.text());
+                }
+              }
+            } catch (error) {
+              console.error("❌ CONTEXT: Single day confirmation - error updating cycle length:", error);
+            }
+          }
+        }
+      }
+      
+      return true;
+    } else {
+      console.error(`❌ CONTEXT: Failed to confirm single period day: ${formatDateToLocalYMD(startDate)}`);
+      return false;
+    }
+  }
+  
+  // MULTI-DAY PERIOD CONFIRMATION - Existing logic
+  let allSavesSuccessful = true;
+  const datesToLog = getDatesBetween(startDate, endDate);
+  console.log(`🔄 CONTEXT: Confirming ${datesToLog.length} period days from ${formatDateToLocalYMD(startDate)} to ${formatDateToLocalYMD(endDate)}`);
+
+  // Group by month to minimize API calls
+ const monthGroups = groupDatesByMonth(datesToLog);
+
+  
+
+  // Process each month group
+  for (const monthKey of Object.keys(monthGroups)) {
+    const [year, month] = monthKey.split('-').map(Number);
+    const datesInMonth = monthGroups[monthKey];
+
+    // Update the monthly record for this batch
+    // ...inside confirmPeriodOccurred, when calling saveMonthlyData...
+const payload = {
+  userId: user._id,
+  year,
+  month,
+  cycleLength: userProfile.cycleLength,
+  periodLength: datesInMonth.length,
+  cycleStartDate: formatToStartOfDayUTCString(datesInMonth[0]),
+  cycleEndDate: formatToEndOfDayUTCString(addDays(datesInMonth[0], userProfile.cycleLength - 1)),
+  periodStartDate: formatToStartOfDayUTCString(datesInMonth[0]),
+  periodEndDate: formatToEndOfDayUTCString(datesInMonth[datesInMonth.length - 1]),
+  isPeriod: true,
+  follicularPhase: {/* calculate as in daily log */},
+  ovulatoryPhase: {/* calculate as in daily log */},
+  lutealPhase: {/* calculate as in daily log */},
+  monthlyData: {/* weight, height, avgMood, totalPads, etc. */},
+  dailyRecords: datesInMonth.map(d => ({
+    date: formatToMiddayUTCString(d),
+    isPeriodDay: true,
+    isManualEntry: true,
+    symptoms: [],
+    mood: 'neutral',
+    notes: '',
+    numberOfPads: 0,
+  })),
+  isManuallyStarted: false,
+};
+await saveMonthlyDataAdapter(payload);
+
+    if (!payload) {
+      allSavesSuccessful = false;
+      console.warn(`❌ CONTEXT: Failed to save monthly record for ${year}-${month} during confirmPeriodOccurred`);
+    }
+  }
+
+  if (allSavesSuccessful && previousPeriodStartDateString) {
+    const previousPeriodStartDate = parseDateString(previousPeriodStartDateString);
+    const newPeriodStartDate = startDate;
+
+    if (!isNaN(previousPeriodStartDate.getTime()) && newPeriodStartDate > previousPeriodStartDate) {
+      const diffTime = Math.abs(newPeriodStartDate.getTime() - previousPeriodStartDate.getTime());
+      const newCycleLength = Math.round(diffTime / (1000 * 60 * 60 * 24));
+      const periodLengthDays = datesToLog.length;
+
+      if (newCycleLength >= 10 && newCycleLength <= 100) {
+        console.log(`🔢 CONTEXT: Multi-day confirmation - calculated new cycle length: ${newCycleLength} days with period length: ${periodLengthDays} days`);
+        
+        try {
+          // Update the cycle length directly with the API
+          const token = await AsyncStorage.getItem("userToken");
+          if (token) {
+            const payload = {
+              userId: user._id,
+              cycleLength: newCycleLength,
+              periodLength: periodLengthDays,
+              cycleStartDate: newPeriodStartDate.toISOString(),
+            };
+            
+            const response = await fetch(`https://woost-backend-server.onrender.com/api/v1/period/${user._id}`, {
+              method: "PATCH",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(payload),
+            });
+            
+            if (response.ok) {
+              console.log(`✅ CONTEXT: Multi-day confirmation - profile updated with cycleLength: ${newCycleLength}, periodLength: ${periodLengthDays}`);
+              updateUserProfile({ 
+                ...userProfile, 
+                cycleLength: newCycleLength,
+                periodLength: periodLengthDays
+              });
+            } else {
+              console.error("❌ CONTEXT: Multi-day confirmation - failed to update cycle length on server:", await response.text());
+            }
+          }
+        } catch (error) {
+          console.error("❌ CONTEXT: Multi-day confirmation - error updating cycle length:", error);
+        }
+      } else {
+        console.warn(`⚠️ CONTEXT: Calculated cycle length from confirmation (${newCycleLength}) is unusual. Not updating profile.`);
+      }
+    }
+  }
+
+  if (allSavesSuccessful && datesToLog.length > 0) {
+    Alert.alert("Success", "Period days confirmed and saved.");
+  } else if (!allSavesSuccessful && datesToLog.length > 0) {
+    Alert.alert("Partial Success", "Some period days may not have been saved correctly.");
+  }
+
+  return allSavesSuccessful;
 };
   
   const saveDailyCycleData = async (date: Date, dailyDetails: Partial<ExtendedDailyCycleData>): Promise<boolean> => {
@@ -2332,193 +2547,6 @@ const startNewPeriod = async (date: Date): Promise<MonthlyPeriodRecord | null> =
   };
 
 
-const confirmPeriodOccurred = async (startDate: Date, endDate: Date): Promise<boolean> => {
-  console.log(`🔮 CONTEXT: confirmPeriodOccurred called with startDate: ${startDate.toISOString()}, endDate: ${endDate.toISOString()}, periodLength: ${userProfile?.periodLength}`);
-
-  if (!user?._id) {
-    console.error("❌ CONTEXT: confirmPeriodOccurred - User ID not found. Cannot confirm period.");
-    return false;
-  }
-
-  // Get the previous period start date for cycle length calculation
-  const previousPeriodStartDateString = await getMostRecentHistoricalDateForPredictions();
-
-  if (startDate > endDate) {
-    console.error("❌ CONTEXT: confirmPeriodOccurred - Start date cannot be after end date.");
-    return false;
-  }
-
-  // OPTIMIZATION: Single day confirmation case
-  if (startDate.getTime() === endDate.getTime()) {
-    console.log(`✨ CONTEXT: Single day period confirmation for ${formatDateToLocalYMD(startDate)}`);
-    
-    // For a single day, we can optimize by just setting that one day directly
-    const success = await saveDailyCycleData(startDate, { 
-      isPeriodDay: true,
-      isManualEntry: true,
-      notes: 'Confirmed from period confirmation modal'
-    });
-    
-    if (success) {
-      console.log(`✅ CONTEXT: Successfully confirmed single period day: ${formatDateToLocalYMD(startDate)}`);
-      
-      // If we have a previous period start date, we can update cycle length
-      if (previousPeriodStartDateString) {
-        const previousPeriodStartDate = parseDateString(previousPeriodStartDateString);
-        
-        if (!isNaN(previousPeriodStartDate.getTime()) && startDate > previousPeriodStartDate) {
-          const diffTime = Math.abs(startDate.getTime() - previousPeriodStartDate.getTime());
-          const newCycleLength = Math.round(diffTime / (1000 * 60 * 60 * 24));
-          
-          if (newCycleLength >= 10 && newCycleLength <= 100) {
-            console.log(`🔢 CONTEXT: Single day confirmation - calculated new cycle length: ${newCycleLength} days.`);
-            try {
-              // Update the cycle length directly with the API
-              const token = await AsyncStorage.getItem("userToken");
-              if (token) {
-                const payload = {
-                  userId: user._id,
-                  cycleLength: newCycleLength,
-                  periodLength: userProfile.periodLength || 4,
-                  cycleStartDate: startDate.toISOString(),
-                };
-                
-                const response = await fetch(`https://woost-backend-server.onrender.com/api/v1/period/${user._id}`, {
-                  method: "PATCH",
-                  headers: {
-                    Authorization: `Bearer ${token}`,
-                    "Content-Type": "application/json",
-                  },
-                  body: JSON.stringify(payload),
-                });
-                
-                if (response.ok) {
-                  console.log(`✅ CONTEXT: Single day confirmation - cycle length updated to ${newCycleLength}`);
-                  updateUserProfile({ 
-                    ...userProfile, 
-                    cycleLength: newCycleLength,
-                    periodLength: 1
-                  });
-                } else {
-                  console.error("❌ CONTEXT: Single day confirmation - failed to update cycle length on server:", await response.text());
-                }
-              }
-            } catch (error) {
-              console.error("❌ CONTEXT: Single day confirmation - error updating cycle length:", error);
-            }
-          }
-        }
-      }
-      
-      return true;
-    } else {
-      console.error(`❌ CONTEXT: Failed to confirm single period day: ${formatDateToLocalYMD(startDate)}`);
-      return false;
-    }
-  }
-  
-  // MULTI-DAY PERIOD CONFIRMATION - Existing logic
-  let allSavesSuccessful = true;
-  const datesToLog = getDatesBetween(startDate, endDate);
-  console.log(`🔄 CONTEXT: Confirming ${datesToLog.length} period days from ${formatDateToLocalYMD(startDate)} to ${formatDateToLocalYMD(endDate)}`);
-
-  // Group by month to minimize API calls
-  const monthGroups: Record<string, Date[]> = {};
-  for (const d of datesToLog) {
-    const key = `${d.getFullYear()}-${d.getMonth() + 1}`;
-    if (!monthGroups[key]) {
-      monthGroups[key] = [];
-    }
-    monthGroups[key].push(d);
-  }
-
-  // Process each month group
-  for (const monthKey of Object.keys(monthGroups)) {
-    const [year, month] = monthKey.split('-').map(Number);
-    const datesInMonth = monthGroups[monthKey];
-
-    // Update the monthly record for this batch
-    const saved = await saveMonthlyData({
-      userId: user._id,
-      year,
-      month,
-      dailyRecords: datesInMonth.map(d => ({
-        date: formatToMiddayUTCString(d),
-        isPeriodDay: true,
-        isManualEntry: true,
-        symptoms: [],
-        mood: 'neutral',
-        notes: 'Confirmed from overdue modal.',
-        numberOfPads: 0,
-      })),
-    });
-
-    if (!saved) {
-      allSavesSuccessful = false;
-      console.warn(`❌ CONTEXT: Failed to save monthly record for ${year}-${month} during confirmPeriodOccurred`);
-    }
-  }
-
-  if (allSavesSuccessful && previousPeriodStartDateString) {
-    const previousPeriodStartDate = parseDateString(previousPeriodStartDateString);
-    const newPeriodStartDate = startDate;
-
-    if (!isNaN(previousPeriodStartDate.getTime()) && newPeriodStartDate > previousPeriodStartDate) {
-      const diffTime = Math.abs(newPeriodStartDate.getTime() - previousPeriodStartDate.getTime());
-      const newCycleLength = Math.round(diffTime / (1000 * 60 * 60 * 24));
-      const periodLengthDays = datesToLog.length;
-
-      if (newCycleLength >= 10 && newCycleLength <= 100) {
-        console.log(`🔢 CONTEXT: Multi-day confirmation - calculated new cycle length: ${newCycleLength} days with period length: ${periodLengthDays} days`);
-        
-        try {
-          // Update the cycle length directly with the API
-          const token = await AsyncStorage.getItem("userToken");
-          if (token) {
-            const payload = {
-              userId: user._id,
-              cycleLength: newCycleLength,
-              periodLength: periodLengthDays,
-              cycleStartDate: newPeriodStartDate.toISOString(),
-            };
-            
-            const response = await fetch(`https://woost-backend-server.onrender.com/api/v1/period/${user._id}`, {
-              method: "PATCH",
-              headers: {
-                Authorization: `Bearer ${token}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify(payload),
-            });
-            
-            if (response.ok) {
-              console.log(`✅ CONTEXT: Multi-day confirmation - profile updated with cycleLength: ${newCycleLength}, periodLength: ${periodLengthDays}`);
-              updateUserProfile({ 
-                ...userProfile, 
-                cycleLength: newCycleLength,
-                periodLength: periodLengthDays
-              });
-            } else {
-              console.error("❌ CONTEXT: Multi-day confirmation - failed to update cycle length on server:", await response.text());
-            }
-          }
-        } catch (error) {
-          console.error("❌ CONTEXT: Multi-day confirmation - error updating cycle length:", error);
-        }
-      } else {
-        console.warn(`⚠️ CONTEXT: Calculated cycle length from confirmation (${newCycleLength}) is unusual. Not updating profile.`);
-      }
-    }
-  }
-
-  if (allSavesSuccessful && datesToLog.length > 0) {
-    Alert.alert("Success", "Period days confirmed and saved.");
-  } else if (!allSavesSuccessful && datesToLog.length > 0) {
-    Alert.alert("Partial Success", "Some period days may not have been saved correctly.");
-  }
-
-  return allSavesSuccessful;
-};
 
   // ====================================================================
   // PREDICTIONS AND CYCLE STATUS
@@ -3254,10 +3282,6 @@ const updatePredictionTimestamp = (timestamp: number): void => {
     });
   };
 
-  // Adapter to match the expected saveMonthlyData signature
-  const saveMonthlyDataAdapter = async (data: MonthlyPeriodRecord): Promise<MonthlyPeriodRecord | null> => {
-  return saveMonthlyRecordToBackend(data);
-};
 
   const contextValue: UserProfileContextType = { // Use UserProfileContextType
     userProfile,
