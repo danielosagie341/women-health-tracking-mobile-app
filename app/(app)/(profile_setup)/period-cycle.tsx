@@ -74,7 +74,7 @@ const PeriodCycleScreen = () => {
         >
           <CustomNumberInput
             type="number"
-            value={localPeriodLength}
+            value={localPeriodLength.toString()} // <-- Pass as string
             onValueChange={(inputValue: string | RatioValue) => {
               if (typeof inputValue === 'string') {
                 const num = parseInt(inputValue, 10);

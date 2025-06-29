@@ -11,7 +11,7 @@ export default function BottomNav() {
         { name: "Daily Log", route: "(daily)/daily-log", icon: ClipboardCheckIcon },
         { name: "Calendar", route: "(settings)/cycle-calendar-screen", icon: CalendarIcon },
         { name: "History", route: "(history)/cycle-history", icon: ClipboardCheckIcon },
-        { name: "PCOS", route: "(pcos)/bodyAnalysis", icon: FlowerIcon },
+        { name: "PCOS", route: "(profile_setup)", icon: FlowerIcon },
         { name: "Me", route: "(me)/profile-page", icon: UserCircleIcon },
     ];
 

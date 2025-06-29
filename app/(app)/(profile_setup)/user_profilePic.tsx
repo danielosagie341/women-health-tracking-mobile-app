@@ -42,7 +42,7 @@ export default function Userimage() {
   };
 
   const handleImagePick = () => {
-    Alert.alert("Image Picking Disabled", "Image picking is temporarily disabled for debugging.");
+    Alert.alert("Image Picking Disabled", "Image picking is temporarily disabled, coming soon.");
   };
 
   const launchImage = async (mode: "camera" | "gallery") => {

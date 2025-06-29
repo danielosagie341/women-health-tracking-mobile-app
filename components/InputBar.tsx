@@ -160,7 +160,7 @@ const styles = StyleSheet.create({
   },
   iconRight: {
     position: "absolute",
-    right: 20,
+    left: 20,
   },
   datePickerWrapper: {
     position: "absolute",

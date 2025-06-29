@@ -117,13 +117,13 @@ export default function StartDateScreen() {
     
     try {
       if (!user || !user._id) {
-        Alert.alert("Authentication Error", "User is not authenticated. Please log in again.");
+        console.log("Authentication Error", "User is not authenticated. Please log in again.");
         setIsSaving(false);
         return;
       }
       
       if (!userProfile.cycleLength) {
-        Alert.alert(
+        console.log(
           "Missing Data",
           "Please set your cycle length in settings before proceeding."
         );
@@ -132,7 +132,7 @@ export default function StartDateScreen() {
       }
 
       if (!selectedStartDate || !selectedEndDate) {
-        Alert.alert(
+        console.log(
           "Missing Dates",
           "Please select both a start and end date for your period."
         );
@@ -142,7 +142,7 @@ export default function StartDateScreen() {
       
       const calculatedPeriodLength = calculatePeriodLength();
       if (calculatedPeriodLength <= 0) {
-        Alert.alert(
+        console.log(
           "Invalid Date Range",
           "The selected end date must be after the start date."
         );
@@ -196,14 +196,14 @@ export default function StartDateScreen() {
         });
         console.log("✅ EDIT DATES DEBUG: Local profile update for periodLength successful as fallback.");
         
-        Alert.alert(
+        console.log(
           "Partial Success",
           "Your settings were updated locally. However, there was an issue syncing with the server. Please check your connection and the data will attempt to sync later.",
           [{ text: "Continue", onPress: () => router.push("/(app)/(settings)/cycle-calendar-screen") }]
         );
       } catch (localError: any) {
         console.error("❌ EDIT DATES DEBUG: Local profile update fallback also failed:", localError.message);
-        Alert.alert(
+        console.log(
           "Save Error",
           "Unable to save your cycle data. Please check your connection and try again.",
           [{ text: "OK" }]

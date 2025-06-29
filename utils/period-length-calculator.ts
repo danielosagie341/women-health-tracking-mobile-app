@@ -154,3 +154,66 @@ export const calculateActualPeriodLength = ({
   console.log("✅ Calculated period length from primary cycle:", primaryCycle.length);
   return `${primaryCycle.length} days`;
 };
+
+/**
+ * Group period days into cycles based on gaps (default: >1.5 days = new cycle)
+ * Returns an array of { startDate, endDate, length, days: Date[] }
+ */
+export function groupPeriodDaysIntoCycles(periodDays: Date[], maxGapDays: number = 1) {
+  if (periodDays.length === 0) return [];
+  // Sort ascending
+  const sorted = [...periodDays].sort((a, b) => a.getTime() - b.getTime());
+  const cycles: Array<{ startDate: Date, endDate: Date, length: number, days: Date[] }> = [];
+  let currentCycle: Date[] = [sorted[0]];
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1];
+    const curr = sorted[i];
+    const gap = (curr.getTime() - prev.getTime()) / (1000 * 60 * 60 * 24);
+    if (gap <= maxGapDays) {
+      currentCycle.push(curr);
+    } else {
+      cycles.push({
+        startDate: currentCycle[0],
+        endDate: currentCycle[currentCycle.length - 1],
+        length: currentCycle.length,
+        days: [...currentCycle],
+      });
+      currentCycle = [curr];
+    }
+  }
+  // Push the last cycle
+  if (currentCycle.length > 0) {
+    cycles.push({
+      startDate: currentCycle[0],
+      endDate: currentCycle[currentCycle.length - 1],
+      length: currentCycle.length,
+      days: [...currentCycle],
+    });
+  }
+  return cycles;
+}
+
+/**
+ * Calculate actual period length and cycle length using grouped cycles
+ * Returns { periodLength, cycleLength, lastPeriodStart, prevPeriodStart }
+ */
+export function getCurrentPeriodAndCycleInfo(allPeriodDays: Date[]): {
+  periodLength: number;
+  cycleLength: number | null;
+  lastPeriodStart: Date | null;
+  prevPeriodStart: Date | null;
+} {
+  const cycles = groupPeriodDaysIntoCycles(allPeriodDays);
+  if (cycles.length === 0) {
+    return { periodLength: 0, cycleLength: null, lastPeriodStart: null, prevPeriodStart: null };
+  }
+  const last = cycles[cycles.length - 1];
+  const prev = cycles.length > 1 ? cycles[cycles.length - 2] : null;
+  const cycleLength = prev ? Math.round((last.startDate.getTime() - prev.startDate.getTime()) / (1000 * 60 * 60 * 24)) : null;
+  return {
+    periodLength: last.length,
+    cycleLength,
+    lastPeriodStart: last.startDate,
+    prevPeriodStart: prev ? prev.startDate : null,
+  };
+}

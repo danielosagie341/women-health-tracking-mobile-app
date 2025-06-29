@@ -76,25 +76,17 @@ const CycleLengthScreen = () => {
         >
           <CustomNumberInput
             type="number"
-            value={localCycleLength}
+            value={localCycleLength.toString()} // <-- Ensure this is a string
             onValueChange={(inputValue: string | RatioValue) => {
-              // Since type="number", CustomNumberInput will pass inputValue as a string.
-              // We check its type for type safety and to satisfy the prop's type signature.
               if (typeof inputValue === 'string') {
                 const num = parseInt(inputValue, 10);
                 if (!isNaN(num)) {
                   setLocalCycleLength(num);
                 } else if (inputValue.trim() === "") {
-                  // Handle empty input: set to 0 or a default like userProfile?.cycleLength
                   setLocalCycleLength(0); 
                 }
-                // If inputValue is a non-empty, non-numeric string, parseInt results in NaN,
-                // and localCycleLength might not change or become 0 based on above logic.
-              } 
-              // No need to handle the RatioValue case here as type is "number".
+              }
             }}
-            // placeholder="28" // CustomNumberInput has its own placeholder logic
-            // minValue and maxValue are not props of CustomNumberInput as per its definition
           />
           {error && (
             <Text style={{ color: "red", marginTop: 10 }}>{error}</Text>

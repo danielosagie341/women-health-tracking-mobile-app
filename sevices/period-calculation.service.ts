@@ -117,7 +117,7 @@ export class PeriodCalculationService {
       logUserIdDebug(userId, "getCurrentCycleStatus");
       const token = await getValidatedToken("getCurrentCycleStatus");
       
-      const response = await fetch(`${API_URL}/period/${userId}/history`, {
+      const response = await fetch(`${API_URL}/period/${userId}/monthly`, {
         method: 'GET',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -397,14 +397,23 @@ export class PeriodCalculationService {
    */
   static async clearAllCache(userId: string): Promise<void> {
     try {
-      const keys = await AsyncStorage.getAllKeys();
-      const userKeys = keys.filter(key => 
-        key.includes(`calendar_${userId}`) || 
-        key.includes(`current_cycle_${userId}`) ||
-        key.includes(`analytics_${userId}`)
+      // Get all keys and filter for user-related ones
+      const allKeys = await AsyncStorage.getAllKeys();
+      const userRelatedKeys = allKeys.filter(
+        k =>
+          k.includes(userId) ||
+          k.startsWith("userProfile_") ||
+          k.startsWith("confirmed_periods_") ||
+          k.startsWith("notifications_") ||
+          k.startsWith("monthlyDataCache") ||
+          k.startsWith("user_notifications_list_") ||
+          k.startsWith("predictionTimestamp_") ||
+          k.startsWith("nonClinicalData_") ||
+          k.startsWith("clinicalData_") ||
+          k.startsWith("biochemicalData_") ||
+          k.startsWith("period_")
       );
-      
-      await AsyncStorage.multiRemove(userKeys);
+      await AsyncStorage.multiRemove(userRelatedKeys);
     } catch (error) {
       console.warn('⚠️ CACHE CLEAR WARNING:', error);
     }

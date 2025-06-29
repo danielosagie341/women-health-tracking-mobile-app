@@ -211,6 +211,7 @@ export default function EditDate() {
       }
     } finally {
       setIsSaving(false);
+      router.push("/(app)/(home)");
     }
   };
 

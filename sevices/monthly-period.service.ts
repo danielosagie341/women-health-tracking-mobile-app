@@ -23,15 +23,16 @@ export interface DailyCycleData {
 }
 
 export interface MonthlyPeriodRecord {
-  periodStartDate: any;
   _id?: string;           // Backend ID
   userId: string;         // User ID
   year: number;           // Year
   month: number;          // Month (1-12)
   cycleLength: number;    // Cycle length in days
   periodLength: number;   // Period length in days
-  actualPeriodStartDate?: string; // First day of period this month
-  actualPeriodEndDate?: string;   // Last day of period this month
+  periodStartDate?: string;
+  periodEndDate?: string;
+  actualPeriodStartDate?: string;
+  actualPeriodEndDate?: string;
   dailyRecords: DailyCycleData[]; // Daily tracking data
   isHistorical: boolean;  // Whether this is historical data
   isManuallyStarted?: boolean; // Manually started period
@@ -40,6 +41,18 @@ export interface MonthlyPeriodRecord {
   manualEndDate?: string;      // Manual end date if isManuallyEnded is true
   createdAt?: string;     // Creation timestamp
   updatedAt?: string;     // Last update timestamp
+  follicularPhase?: {
+    startDate?: string;
+    endDate?: string;
+  };
+  ovulatoryPhase?: {
+    startDate?: string;
+    endDate?: string;
+  };
+  lutealPhase?: {
+    startDate?: string;
+    endDate?: string;
+  };
 }
 
 export interface PeriodPrediction {

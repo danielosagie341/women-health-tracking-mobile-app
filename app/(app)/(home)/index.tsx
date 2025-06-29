@@ -21,6 +21,10 @@ import PeriodConfirmationModal from "@/components/PeriodConfirmationModal";
 import { PeriodCalculationService, type CurrentCycleStatus } from "@/sevices/period-calculation.service"; // Added
 import { calculateActualPeriodLength, type MonthlyData } from "@/utils/period-length-calculator"; // Added
 import { useAuth } from "@/context/auth_context";
+import { groupPeriodDaysIntoCycles } from '@/utils/period-length-calculator';
+import { useCurrentCycleDetails } from '@/hooks/useCurrentCycleDetails';
+
+
 
 
 const HomePage = () => {
@@ -31,6 +35,7 @@ const HomePage = () => {
 
   const {
     userProfile,
+    monthlyDataCache,
     loadCycleData, // Still useful for context-wide updates
     isLoadingProfile,
     // currentCycleDetails, // We'll use currentCycleStatusFromService primarily
@@ -44,9 +49,32 @@ const HomePage = () => {
     confirmPeriodOccurred,
     getMonthlyDataFromCache, // Needed for calculateActualPeriodLength
     saveDeclinedPeriodDay,
+    saveDailyCycleData,
     isDateDeclined,
   } = useUserProfile();
   const { user } = useAuth();
+
+
+
+let allPeriodDays: Date[] = [];
+if (typeof monthlyDataCache === "object" && monthlyDataCache.size > 0) {
+  allPeriodDays = Array.from(monthlyDataCache.values())
+    .flatMap((month: any) => (month && month.dailyRecords ? month.dailyRecords : []))
+    .filter((r: any) => r.isPeriodDay)
+    .map((r: any) => new Date(r.date));
+}
+const cycles = groupPeriodDaysIntoCycles(allPeriodDays);
+const lastCycle = cycles.length > 0 ? cycles[cycles.length - 1] : null;
+const prevCycle = cycles.length > 1 ? cycles[cycles.length - 2] : null;
+
+const periodLength = lastCycle ? lastCycle.length : userProfile.periodLength || 5;
+const cycleLength = (lastCycle && prevCycle)
+  ? Math.round((lastCycle.startDate.getTime() - prevCycle.startDate.getTime()) / (1000 * 60 * 60 * 24))
+  : userProfile.cycleLength || 28;
+const lastPeriodStart = lastCycle ? lastCycle.startDate : (userProfile.startDate ? new Date(userProfile.startDate) : null);
+const nextPeriodDate = lastPeriodStart && cycleLength
+  ? new Date(new Date(lastPeriodStart).getTime() + cycleLength * 24 * 60 * 60 * 1000)
+  : null;
 
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [showConfirmationModal, setShowConfirmationModal] = useState(false);
@@ -158,6 +186,42 @@ const checkOverdueConfirmations = async () => {
   }, [user?._id, getOverduePredictedPeriods, isLoadingProfile, isLoadingCycleStatusService]);
 
   // Add this function around line 298 before the return JSX
+
+  let ovulationDay = null;
+let ovulationDate = null;
+let currentPhase = "Unknown";
+let daysUntilNextPeriod = null;
+
+if (cycleLength && periodLength && lastPeriodStart) {
+  // Ovulation is typically 14 days before next period
+  ovulationDay = Math.max(1, cycleLength - 14);
+  ovulationDate = new Date(new Date(lastPeriodStart).getTime() + (ovulationDay - 1) * 24 * 60 * 60 * 1000);
+
+  // Calculate current day in cycle
+  const today = new Date();
+  const periodStartDate = new Date(lastPeriodStart);
+  const cycleDay = Math.floor((today.getTime() - periodStartDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+
+  // Phase calculation (same as in CyclePhasesView)
+  const ovulationDays = 3;
+  const follicularDays = Math.max(1, Math.round((cycleLength - periodLength - ovulationDays) * 0.5));
+  const lutealDays = cycleLength - periodLength - follicularDays - ovulationDays;
+
+  if (cycleDay >= 1 && cycleDay <= periodLength) {
+    currentPhase = "Menstrual";
+  } else if (cycleDay <= periodLength + follicularDays) {
+    currentPhase = "Follicular";
+  } else if (cycleDay <= periodLength + follicularDays + ovulationDays) {
+    currentPhase = "Ovulatory";
+  } else if (cycleDay <= cycleLength) {
+    currentPhase = "Luteal";
+  }
+
+  if (nextPeriodDate) {
+    const nextPeriod = new Date(nextPeriodDate);
+    daysUntilNextPeriod = Math.max(0, Math.ceil((nextPeriod.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)));
+  }
+}
 
 const determineCurrentPeriodStatus = () => {
   const { currentCycleStatusFromService, isLoadingCycleStatusService } = homePageDisplayData;
@@ -280,11 +344,17 @@ const determineCurrentPeriodStatus = () => {
           text: "Confirm",
           onPress: async () => {
             try {
-              setIsRefreshing(true); // Visually indicate loading
-              const result = await startNewPeriod(new Date());
+              setIsRefreshing(true);
+              // Use the same logic as daily log
+              const today = new Date();
+              const result = await saveDailyCycleData(today, {
+                isPeriodDay: true,
+                isManualEntry: true,
+                notes: 'Logged from home page'
+              });
               if (result) {
-                Alert.alert("Period Started", "Your new period has been logged.");
-                await refreshData(); // Use the new refresh function
+                Alert.alert("Period Started", "Your new period day has been logged.");
+                await refreshData();
               } else {
                 Alert.alert("Error", "Could not start period. Please try again.");
               }
@@ -472,57 +542,71 @@ const determineCurrentPeriodStatus = () => {
           </TouchableOpacity>
           <Text style={styles.dateText}>{currentDate}</Text>
         </View>
-        <View style={styles.countdownContainer}>
-          <WaterOutline />
-          // In the return JSX where it renders the circle UI
 
-          {isCoreDataLoading ? (
-            <View style={styles.countdownLoadingContainer}>
-              <ActivityIndicator size="large" color="#E1699D" />
-              <Text style={styles.loadingText}>Loading cycle data...</Text>
-            </View>
-          ) : onPeriodDisplay ? (
-            // This will now only show when period is confirmed, not just predicted
-            <>
-              <Text style={styles.periodText}>Period day</Text>
-              <Text style={styles.daysText}>{periodDayNumberDisplay}</Text>
-              <TouchableOpacity style={styles.periodEndButton} onPress={handleEndPeriod} disabled={isRefreshing}>
-                <Text style={styles.periodEndButtonText}>Period Ends</Text>
-              </TouchableOpacity>
-            </>
-          ) : (
-            // Show "Period in X days" or predicted period confirmation
-            <>
-              <Text style={styles.periodText}>Period in</Text>
-              <Text style={styles.daysText}>{daysUntilPeriodDisplay} days</Text>
-              <TouchableOpacity style={styles.periodButton} onPress={handleStartPeriod} disabled={isRefreshing || isCoreDataLoading}>
-                <Text style={styles.periodButtonText}>Period Starts</Text>
-              </TouchableOpacity>
-            </>
-          )}
-        </View>
-        <View style={styles.summaryCard}>
-          <View style={styles.cardRow}>
-            <Baby />
-            <Text style={styles.cardText}>Chance of Ovulation</Text>
-            <Text style={styles.cardValue}>{fertilityStatusDisplay}</Text>
-          </View>
-          <View style={styles.cardRow}>
-            <WaterOutline />
-            <Text style={styles.cardText}>Period starts on</Text>
-            <Text style={styles.cardValue}>{nextPeriodStartDateDisplay}</Text>
-          </View>
-          <View style={styles.cardRow}>
-            <MaterialSymbol />
-            <Text style={styles.cardText}>Current Phase</Text>
-            <Text style={[
-              styles.cardValue, 
-              (currentPhaseDisplay === "Most Fertile" || currentPhaseDisplay === "Fertile") ? styles.fertilePhase : null 
-            ]}>
-              {currentPhaseDisplay}
-            </Text>
-          </View>
-        </View>
+<View style={styles.countdownContainer}>
+  <WaterOutline />
+  {isCoreDataLoading ? (
+    <View style={styles.countdownLoadingContainer}>
+      <ActivityIndicator size="large" color="#E1699D" />
+      <Text style={styles.loadingText}>Loading cycle data...</Text>
+    </View>
+  ) : lastCycle ? (
+    <>
+      <Text style={styles.periodText}>
+        {currentPhase === "Menstrual" ? "Period day" : "Period in"}
+      </Text>
+      <Text style={styles.daysText}>
+        {currentPhase === "Menstrual"
+          ? Math.floor((new Date().getTime() - new Date(lastPeriodStart).getTime()) / (1000 * 60 * 60 * 24)) + 1
+          : nextPeriodDate
+            ? Math.max(0, Math.ceil((nextPeriodDate.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)))
+            : "N/A"}
+      </Text>
+      <TouchableOpacity style={styles.periodButton} onPress={handleStartPeriod} disabled={isRefreshing || isCoreDataLoading}>
+        <Text style={styles.periodButtonText}>Period Starts</Text>
+      </TouchableOpacity>
+    </>
+  ) : (
+    <>
+      <Text style={styles.periodText}>No period data yet</Text>
+      <TouchableOpacity style={styles.periodButton} onPress={handleStartPeriod} disabled={isRefreshing || isCoreDataLoading}>
+        <Text style={styles.periodButtonText}>Period Starts</Text>
+      </TouchableOpacity>
+    </>
+  )}
+</View>
+
+<View style={styles.summaryCard}>
+  <View style={styles.cardRow}>
+    <Baby />
+    <Text style={styles.cardText}>Chance of Ovulation</Text>
+    <Text style={styles.cardValue}>
+      {ovulationDate
+        ? (Math.abs((new Date().getTime() - ovulationDate.getTime()) / (1000 * 60 * 60 * 24)) <= 1
+            ? "Peak"
+            : (currentPhase === "Ovulatory" ? "High" : "Low"))
+        : "N/A"}
+    </Text>
+  </View>
+  <View style={styles.cardRow}>
+    <WaterOutline />
+    <Text style={styles.cardText}>Period starts on</Text>
+    <Text style={styles.cardValue}>
+      {nextPeriodDate ? formatDateToMonthDay(nextPeriodDate) : "N/A"}
+    </Text>
+  </View>
+  <View style={styles.cardRow}>
+    <MaterialSymbol />
+    <Text style={styles.cardText}>Current Phase</Text>
+    <Text style={[
+      styles.cardValue,
+      (currentPhase === "Ovulatory" ? styles.fertilePhase : null)
+    ]}>
+      {currentPhase}
+    </Text>
+  </View>
+</View>
+
         <View style={styles.buttonsContainer}>
           <TouchableOpacity style={[styles.actionButton, { backgroundColor: "#E0C9E9" }]}>
             <Text style={styles.buttonText}>

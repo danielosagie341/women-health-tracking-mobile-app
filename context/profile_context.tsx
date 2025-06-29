@@ -28,6 +28,7 @@ import { v4 as uuidv4 } from 'uuid'; // Ensure uuid is installed: npm install uu
 // Import the new utilities at the top of your file
 import { calculateCyclePhases, calculateTotalCycleDays } from '@/utils/cycle-phases';
 import * as PeriodPredictionService from "@/sevices/period-prediction.service";
+import { groupPeriodDaysIntoCycles } from "@/utils/period-length-calculator";
 
 
 // ====================================================================
@@ -630,6 +631,21 @@ interface CycleDetails {
     const lastPeriodStartDate = parseDateString(lastPeriodStartDateString);
     
     console.log(`✅ Using historical start date: ${lastPeriodStartDateString}`);
+
+    // --- Calculate latest cycle length from period history ---
+    const allPeriodDays = Array.from(monthlyDataCache.values())
+      .flatMap((month: any) => (month && month.dailyRecords ? month.dailyRecords : []))
+      .filter((r: any) => r.isPeriodDay)
+      .map((r: any) => new Date(r.date))
+      .sort((a, b) => a.getTime() - b.getTime());
+
+    let calculatedCycleLength: number | undefined = undefined;
+    if (allPeriodDays.length >= 2) {
+      const last = allPeriodDays[allPeriodDays.length - 1];
+      const prev = allPeriodDays[allPeriodDays.length - 2];
+      calculatedCycleLength = Math.round((last.getTime() - prev.getTime()) / (1000 * 60 * 60 * 24));
+      console.log("📊 Calculated cycle length from history:", calculatedCycleLength);
+    }
     
     // Use overrides first, then server data, then local profile
     let cycleLength: number;
@@ -1020,7 +1036,18 @@ const generateAndSavePredictions = async (
         return [];
     }
 
-    const cycleLength = Number(profile.cycleLength) || 28;
+    const allPeriodDays = Array.from(monthlyDataCache.values())
+      .flatMap((month: any) => (month && month.dailyRecords ? month.dailyRecords : []))
+      .filter((r: any) => r.isPeriodDay)
+      .map((r: any) => new Date(r.date))
+      .sort((a, b) => a.getTime() - b.getTime());
+
+    let cycleLength = Number(profile.cycleLength) || 28;
+    if (allPeriodDays.length >= 2) {
+      const last = allPeriodDays[allPeriodDays.length - 1];
+      const prev = allPeriodDays[allPeriodDays.length - 2];
+      cycleLength = Math.round((last.getTime() - prev.getTime()) / (1000 * 60 * 60 * 24));
+    }
     const periodLength = Number(profile.periodLength) || 5;
     const numberOfPredictionsToGenerate = 3;
 
@@ -1303,7 +1330,7 @@ const generateAndSavePredictions = async (
           allUpdatesSuccessful = false;
           const errorText = await profileResponse.text();
           console.error("❌ Failed to update other user profile data on backend. Status:", profileResponse.status, "Response:", errorText);
-          Alert.alert("Sync Error", "Your profile changes could not be saved to the server.");
+          console.log("Sync Error", "Your profile changes could not be saved to the server.");
         } else {
           const responseData = await profileResponse.json();
           console.log("✅ Other user profile data successfully updated on backend:", responseData.data);
@@ -1750,276 +1777,230 @@ const generateAndSavePredictions = async (
   
   // Adapter to match the expected saveMonthlyData signature
 
+  function getLatestPeriodCycle(dailyRecords: Array<{ date: string, isPeriodDay: boolean }>) {
+  const allPeriodDays = dailyRecords
+    .filter(r => r.isPeriodDay)
+    .map(r => new Date(r.date));
+  const cycles = groupPeriodDaysIntoCycles(allPeriodDays);
+  const lastCycle = cycles.length > 0 ? cycles[cycles.length - 1] : null;
+  return {
+    periodStartDate: lastCycle ? lastCycle.startDate : null,
+    periodEndDate: lastCycle ? lastCycle.endDate : null,
+    periodLength: lastCycle ? lastCycle.length : 0,
+  };
+}
   
 const saveMonthlyRecordToBackend = async (recordToSave: MonthlyPeriodRecord): Promise<MonthlyPeriodRecord | null> => {
-    if (!user?._id) {
-      Alert.alert("Error", "User not identified. Cannot save data.");
-      console.log("⚠️ Cannot save monthly record - no user ID");
-      return null;
-    }
-    const token = await AsyncStorage.getItem("userToken");
-    if (!token) {
-      console.log("Error", "Authentication token not found. Please log in again.");
-      console.log("⚠️ Cannot save monthly record - no token");
-      return null;
-    }
-
-    // Ensure recordToSave has necessary fields
-    if (!recordToSave.year || !recordToSave.month) {
-        console.log("Error", "Year and month are required to save monthly record.");
-        console.error("Year and month missing in recordToSave", recordToSave);
-        return null;
-    }
-
-    // Calculate cycle start and end dates
-    let actualPeriodStartDateObj: Date | null = null;
-    if (recordToSave.actualPeriodStartDate) {
-        actualPeriodStartDateObj = parseDateString(recordToSave.actualPeriodStartDate);
-    }
-
-    let cycleStartDateForCalc: Date | null = null;
-    if (recordToSave.isManuallyStarted && recordToSave.manualStartDate) {
-        cycleStartDateForCalc = parseDateString(recordToSave.manualStartDate);
-    } else if (actualPeriodStartDateObj && !isNaN(actualPeriodStartDateObj.getTime())) {
-        cycleStartDateForCalc = actualPeriodStartDateObj;
-    }
-
-    let periodEndDateForCalc: Date | null = null;
-    if (recordToSave.isManuallyEnded && recordToSave.manualEndDate) {
-        periodEndDateForCalc = parseDateString(recordToSave.manualEndDate);
-    } else if (recordToSave.actualPeriodEndDate) {
-        periodEndDateForCalc = parseDateString(recordToSave.actualPeriodEndDate);
-    }
-
-    const cycleLength = userProfile.cycleLength || 28;
-    const periodLength = userProfile.periodLength || 5;
-
-    const actualStartDateForCycle = actualPeriodStartDateObj && !isNaN(actualPeriodStartDateObj.getTime()) ?  actualPeriodStartDateObj : cycleStartDateForCalc;
-    const calculatedCycleStartDate = actualStartDateForCycle ? formatToStartOfDayUTCString(actualStartDateForCycle) : undefined;
-    const calculatedCycleEndDate = actualStartDateForCycle ? formatToEndOfDayUTCString(addDays(actualStartDateForCycle, cycleLength - 1)) : undefined;
-
-    // Phase calculations
-    let follicularPhaseStartDate, follicularPhaseEndDate,
-        ovulatoryPhaseStartDate, ovulatoryPhaseEndDate,
-        lutealPhaseStartDate, lutealPhaseEndDate;
-
-    if (cycleStartDateForCalc) {
-        const ovulationDayEstimate = Math.round(cycleLength / 2);
-        const estimatedOvulationDate = addDays(cycleStartDateForCalc, ovulationDayEstimate - 1);
-
-        // Follicular phase: starts after period ends
-        const periodEndForPhases = periodEndDateForCalc || addDays(cycleStartDateForCalc, periodLength - 1);
-        follicularPhaseStartDate = formatToStartOfDayUTCString(addDays(periodEndForPhases, 1));
-        
-        // Ovulatory phase: 3 days around estimated ovulation
-        ovulatoryPhaseStartDate = formatToStartOfDayUTCString(addDays(estimatedOvulationDate, -1));
-        ovulatoryPhaseEndDate = formatToEndOfDayUTCString(addDays(estimatedOvulationDate, 1));
-        
-        // Follicular ends when ovulatory begins
-        follicularPhaseEndDate = formatToEndOfDayUTCString(addDays(parseDateString(ovulatoryPhaseStartDate), -1));
-        
-        // Luteal phase: starts after ovulatory, ends with cycle
-        lutealPhaseStartDate = formatToStartOfDayUTCString(addDays(parseDateString(ovulatoryPhaseEndDate), 1));
-        lutealPhaseEndDate = calculatedCycleEndDate;
-
-        // Ensure valid ranges
-        const follicularRange = ensureValidPhaseRange(follicularPhaseStartDate!, follicularPhaseEndDate!);
-        follicularPhaseStartDate = follicularRange.startDate;
-        follicularPhaseEndDate = follicularRange.endDate;
-
-        const ovulatoryRange = ensureValidPhaseRange(ovulatoryPhaseStartDate!, ovulatoryPhaseEndDate!);
-        ovulatoryPhaseStartDate = ovulatoryRange.startDate;
-        ovulatoryPhaseEndDate = ovulatoryRange.endDate;
-
-        const lutealRange = ensureValidPhaseRange(lutealPhaseStartDate!, lutealPhaseEndDate!);
-        lutealPhaseStartDate = lutealRange.startDate;
-        lutealPhaseEndDate = lutealRange.endDate;
-    }
-
-    // Helper function to safely extract boolean from potentially nested object
-    const extractBooleanValue = (value: any): boolean => {
-        if (typeof value === 'boolean') {
-            return value;
-        }
-        if (typeof value === 'object' && value !== null) {
-            if ('isPeriodDay' in value) {
-                return Boolean(value.isPeriodDay);
-            }
-            return Boolean(value);
-        }
-        if (typeof value === 'string') {
-            return value.toLowerCase() === 'true';
-        }
-        if (typeof value === 'number') {
-            return value !== 0;
-        }
-        return false;
-    };
-
-    // Helper function to safely extract number value
-    const extractNumberValue = (value: any): number => {
-        if (typeof value === 'number' && !isNaN(value)) {
-            return Math.max(0, Math.floor(value));
-        }
-        if (typeof value === 'string') {
-            const parsed = parseInt(value, 10);
-            return !isNaN(parsed) ? Math.max(0, parsed) : 0;
-        }
-        return 0;
-    };
-
-    // Calculate monthly aggregates
-    const dailyRecordsProcessed = (recordToSave.dailyRecords || []).map(dr => {
-        const processedRecord = {
-            date: dr?.date || "",
-            isPeriodDay: extractBooleanValue(dr?.isPeriodDay),
-            symptoms: Array.isArray(dr?.symptoms) ? dr.symptoms : [],
-            mood: typeof dr?.mood === 'string' ? dr.mood : "neutral",
-            notes: typeof dr?.notes === 'string' ? dr.notes : "",
-            numberOfPads: extractNumberValue(dr?.numberOfPads),
-            isManualEntry: Boolean(dr?.isManualEntry),
-        };
-
-        // Log any problematic records for debugging
-        if (dr && (
-            typeof dr.isPeriodDay === 'object' ||
-            (dr.numberOfPads !== undefined && typeof dr.numberOfPads !== 'number') ||
-            !dr.date
-        )) {
-            console.warn("⚠️ Problematic daily record detected and fixed:", {
-                original: dr,
-                processed: processedRecord
-            });
-        }
-
-        return processedRecord;
-    });
-
-    // Calculate monthly data aggregates
-    const totalPads = dailyRecordsProcessed.reduce((sum, record) => sum + record.numberOfPads, 0);
-    const moodCounts = dailyRecordsProcessed.reduce((acc, record) => {
-        acc[record.mood] = (acc[record.mood] || 0) + 1;
-        return acc;
-    }, {} as Record<string, number>);
-    const avgMood = Object.keys(moodCounts).reduce((a, b) => moodCounts[a] > moodCounts[b] ? a : b) || "neutral";
-    
-     // Calculate period days in month - add this before creating the payload
-    const periodDaysInMonth = recordToSave.dailyRecords.filter(dr => dr.isPeriodDay === true);
-    const hasPeriodDays = periodDaysInMonth.length > 0;
-
-    console.log("⚠️ DEBUG - Field mapping check:", {
-      actualPeriodStartDate: recordToSave.actualPeriodStartDate,
-      periodStartDate: recordToSave.periodStartDate,
-      constructedStartDate: calculatedCycleStartDate
-    });
-    
-    // Build payload matching the working Postman structure
-    const payload = {
-        userId: recordToSave.userId,
-        year: recordToSave.year,
-        month: recordToSave.month,
-        cycleLength: cycleLength,
-        periodLength: periodDaysInMonth.length > 0 ? periodDaysInMonth.length : periodLength, 
-        
-        // Main cycle dates (matching Postman structure)
-        cycleStartDate: recordToSave.actualPeriodStartDate || calculatedCycleStartDate,
-        cycleEndDate: calculatedCycleEndDate,
-        periodStartDate: recordToSave.actualPeriodStartDate,
-        periodEndDate: recordToSave.actualPeriodEndDate,
-    
-        // Period flag - only set to true if there are actual period days
-        isPeriod: hasPeriodDays && periodDaysInMonth.length > 0,
-        
-        
-        // Phase objects (matching Postman nested structure)
-        follicularPhase: follicularPhaseStartDate && follicularPhaseEndDate ? {
-            startDate: follicularPhaseStartDate,
-            endDate: follicularPhaseEndDate
-        } : undefined,
-        
-        ovulatoryPhase: ovulatoryPhaseStartDate && ovulatoryPhaseEndDate ? {
-            startDate: ovulatoryPhaseStartDate,
-            endDate: ovulatoryPhaseEndDate
-        } : undefined,
-        
-        lutealPhase: lutealPhaseStartDate && lutealPhaseEndDate ? {
-            startDate: lutealPhaseStartDate,
-            endDate: lutealPhaseEndDate
-        } : undefined,
-
-        // Monthly aggregated data (matching Postman structure)
-        monthlyData: {
-            weight: parseNumberOrDefault(userProfile.weight, 0),
-            height: parseNumberOrDefault(userProfile.height, 0),
-            avgMood: avgMood,
-            totalPads: totalPads
-        },
-
-        // Daily records array
-        dailyRecords: dailyRecordsProcessed,
-        
-        // Manual flags
-        isManuallyStarted: Boolean(recordToSave.isManuallyStarted),
-        isManuallyEnded: Boolean(recordToSave.isManuallyEnded)
-    };
-
-    // Remove undefined values to clean up payload
-    Object.keys(payload).forEach(key => {
-        if (payload[key as keyof typeof payload] === undefined) {
-            delete payload[key as keyof typeof payload];
-        }
-    });
-
-    console.log("💾 Saving to backend (/api/v1/period/{userId}/monthly) - Postman-compatible format:", JSON.stringify(payload, null, 2));
-
-    try {
-      const resp = await fetch(
-        `https://woost-backend-server.onrender.com/api/v1/period/${user._id}/monthly`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(payload),
-        }
-      );
-
-      if (!resp.ok) {
-        const errorData = await resp.text();
-        console.log("Save Error", `Failed to save monthly data to backend. Status: ${resp.status}. ${errorData}`);
-        console.warn("Save monthly record to backend failed:", resp.status, errorData);
-        return null;
-      }
-
-      const responseData = await resp.json();
-      const savedRecord = responseData.data as MonthlyPeriodRecord;
-
-      if (savedRecord) {
-        console.log("✅ Monthly record saved successfully:", savedRecord);
-        // Update cache
-        const cacheKey = `${savedRecord.year}-${savedRecord.month}`;
-        setMonthlyDataCache(prev => new Map(prev).set(cacheKey, savedRecord));
-        setCacheVersion(prev => prev + 1);
-
-        // Update userProfile.startDate if this save results in a new most recent period start
-        const newPeriodStartString = recordToSave.actualPeriodStartDate || recordToSave.manualStartDate;
-        if (newPeriodStartString) {
-            const newPeriodStartDate = parseDateString(newPeriodStartString);
-            const currentProfileStartDate = userProfile.startDate ? parseDateString(userProfile.startDate) : null;
-            if (!currentProfileStartDate || newPeriodStartDate > currentProfileStartDate) {
-                if (newPeriodStartDate <= new Date()) { 
-                    updateUserProfile({ startDate: formatDateToLocalYMD(newPeriodStartDate) });
-                }
-            }
-        }
-        return savedRecord;
-      }
-    } catch (error: any) {
-      console.log("Save Error", `An error occurred while saving: ${error.message}`);
-      console.error("Failed to save monthly record to backend:", error);
-    }
+  if (!user?._id) {
+    Alert.alert("Error", "User not identified. Cannot save data.");
+    console.log("⚠️ Cannot save monthly record - no user ID");
     return null;
+  }
+  
+  const token = await AsyncStorage.getItem("userToken");
+  if (!token) {
+    console.log("Error", "Authentication token not found. Please log in again.");
+    console.log("⚠️ Cannot save monthly record - no token");
+    return null;
+  }
+
+  // Ensure recordToSave has necessary fields
+  if (!recordToSave.year || !recordToSave.month) {
+      console.log("Error", "Year and month are required to save monthly record.");
+      console.error("Year and month missing in recordToSave", recordToSave);
+      return null;
+  }
+
+  // Calculate cycle start and end dates
+  let actualPeriodStartDateObj: Date | null = null;
+  if (recordToSave.actualPeriodStartDate) {
+      actualPeriodStartDateObj = parseDateString(recordToSave.actualPeriodStartDate);
+  }
+
+  let cycleStartDateForCalc: Date | null = null;
+  if (recordToSave.isManuallyStarted && recordToSave.manualStartDate) {
+      cycleStartDateForCalc = parseDateString(recordToSave.manualStartDate);
+  } else if (actualPeriodStartDateObj && !isNaN(actualPeriodStartDateObj.getTime())) {
+      cycleStartDateForCalc = actualPeriodStartDateObj;
+  }
+
+  let periodEndDateForCalc: Date | null = null;
+  if (recordToSave.isManuallyEnded && recordToSave.manualEndDate) {
+      periodEndDateForCalc = parseDateString(recordToSave.manualEndDate);
+  } else if (recordToSave.actualPeriodEndDate) {
+      periodEndDateForCalc = parseDateString(recordToSave.actualPeriodEndDate);
+  }
+
+  const cycleLength = recordToSave.cycleLength || userProfile.cycleLength || 28;
+  const periodLength = recordToSave.periodLength || userProfile.periodLength || 5;
+  const periodStartDate = recordToSave.actualPeriodStartDate || recordToSave.periodStartDate || (recordToSave.dailyRecords && recordToSave.dailyRecords[0]?.date);
+  const periodEndDate = recordToSave.actualPeriodEndDate || recordToSave.periodEndDate || periodStartDate;
+
+  const actualStartDateForCycle = actualPeriodStartDateObj && !isNaN(actualPeriodStartDateObj.getTime()) ?  actualPeriodStartDateObj : cycleStartDateForCalc;
+  const calculatedCycleStartDate = actualStartDateForCycle ? formatToStartOfDayUTCString(actualStartDateForCycle) : undefined;
+  const calculatedCycleEndDate = actualStartDateForCycle ? formatToEndOfDayUTCString(addDays(actualStartDateForCycle, cycleLength - 1)) : undefined;
+
+  // Phase calculations
+  let follicularPhaseStartDate, follicularPhaseEndDate,
+      ovulatoryPhaseStartDate, ovulatoryPhaseEndDate,
+      lutealPhaseStartDate, lutealPhaseEndDate;
+
+  if (cycleStartDateForCalc) {
+      const ovulationDayEstimate = Math.round(cycleLength / 2);
+      const estimatedOvulationDate = addDays(cycleStartDateForCalc, ovulationDayEstimate - 1);
+
+      // Follicular phase: starts after period ends
+      const periodEndForPhases = periodEndDateForCalc || addDays(cycleStartDateForCalc, periodLength - 1);
+      follicularPhaseStartDate = formatToStartOfDayUTCString(addDays(periodEndForPhases, 1));
+      
+      // Ovulatory phase: 3 days around estimated ovulation
+      ovulatoryPhaseStartDate = formatToStartOfDayUTCString(addDays(estimatedOvulationDate, -1));
+      ovulatoryPhaseEndDate = formatToEndOfDayUTCString(addDays(estimatedOvulationDate, 1));
+      
+      // Follicular ends when ovulatory begins
+      follicularPhaseEndDate = formatToEndOfDayUTCString(addDays(parseDateString(ovulatoryPhaseStartDate), -1));
+      
+      // Luteal phase: starts after ovulatory, ends with cycle
+      lutealPhaseStartDate = formatToStartOfDayUTCString(addDays(parseDateString(ovulatoryPhaseEndDate), 1));
+      lutealPhaseEndDate = calculatedCycleEndDate;
+
+      // Ensure valid ranges
+      const follicularRange = ensureValidPhaseRange(follicularPhaseStartDate!, follicularPhaseEndDate!);
+      follicularPhaseStartDate = follicularRange.startDate;
+      follicularPhaseEndDate = follicularRange.endDate;
+
+      const ovulatoryRange = ensureValidPhaseRange(ovulatoryPhaseStartDate!, ovulatoryPhaseEndDate!);
+      ovulatoryPhaseStartDate = ovulatoryRange.startDate;
+      ovulatoryPhaseEndDate = ovulatoryRange.endDate;
+
+      const lutealRange = ensureValidPhaseRange(lutealPhaseStartDate!, lutealPhaseEndDate!);
+      lutealPhaseStartDate = lutealRange.startDate;
+      lutealPhaseEndDate = lutealRange.endDate;
+  }
+
+  // Calculate monthly aggregates
+  const dailyRecordsProcessed = (recordToSave.dailyRecords || []).map(dr => ({
+      date: dr?.date || "",
+      isPeriodDay: typeof dr?.isPeriodDay === 'boolean' ? dr.isPeriodDay : false,
+      symptoms: Array.isArray(dr?.symptoms) ? dr.symptoms : [],
+      mood: typeof dr?.mood === 'string' ? dr.mood : "neutral",
+      notes: typeof dr?.notes === 'string' ? dr.notes : "",
+      numberOfPads: typeof dr?.numberOfPads === 'number' ? dr.numberOfPads : 0,
+      isManualEntry: Boolean(dr?.isManualEntry),
+  }));
+
+  // Calculate period days in month
+  const periodDaysInMonth = dailyRecordsProcessed.filter(dr => dr.isPeriodDay === true);
+  const hasPeriodDays = periodDaysInMonth.length > 0;
+
+  if (hasPeriodDays) {
+    // Get all period days as Date[]
+    const allPeriodDays = periodDaysInMonth.map(dr => new Date(dr.date));
+    // Group into cycles
+    const cycles = groupPeriodDaysIntoCycles(allPeriodDays);
+    const lastCycle = cycles.length > 0 ? cycles[cycles.length - 1] : null;
+
+    if (lastCycle) {
+      recordToSave.actualPeriodStartDate = lastCycle.startDate.toISOString();
+      recordToSave.actualPeriodEndDate = lastCycle.endDate.toISOString();
+      recordToSave.periodStartDate = lastCycle.startDate.toISOString();
+      recordToSave.periodEndDate = lastCycle.endDate.toISOString();
+      recordToSave.periodLength = lastCycle.length;
+    }
+  }
+
+  // Build payload matching the backend structure
+  const payload = {
+      userId: recordToSave.userId,
+      year: recordToSave.year,
+      month: recordToSave.month,
+      cycleLength: cycleLength,
+      periodLength: periodDaysInMonth.length > 0 ? periodDaysInMonth.length : periodLength, 
+      cycleStartDate: recordToSave.actualPeriodStartDate || calculatedCycleStartDate,
+      cycleEndDate: calculatedCycleEndDate,
+      periodStartDate: recordToSave.actualPeriodStartDate,
+      periodEndDate: recordToSave.actualPeriodEndDate,
+      isPeriod: hasPeriodDays && periodDaysInMonth.length > 0,
+      follicularPhase: follicularPhaseStartDate && follicularPhaseEndDate ? {
+          startDate: follicularPhaseStartDate,
+          endDate: follicularPhaseEndDate
+      } : undefined,
+      ovulatoryPhase: ovulatoryPhaseStartDate && ovulatoryPhaseEndDate ? {
+          startDate: ovulatoryPhaseStartDate,
+          endDate: ovulatoryPhaseEndDate
+      } : undefined,
+      lutealPhase: lutealPhaseStartDate && lutealPhaseEndDate ? {
+          startDate: lutealPhaseStartDate,
+          endDate: lutealPhaseEndDate
+      } : undefined,
+      monthlyData: {
+          weight: parseNumberOrDefault(userProfile.weight, 0),
+          height: parseNumberOrDefault(userProfile.height, 0),
+          avgMood: "neutral",
+          totalPads: dailyRecordsProcessed.reduce((sum, record) => sum + record.numberOfPads, 0)
+      },
+      dailyRecords: dailyRecordsProcessed,
+      isManuallyStarted: Boolean(recordToSave.isManuallyStarted),
+      isManuallyEnded: Boolean(recordToSave.isManuallyEnded)
+  };
+
+  // Remove undefined values to clean up payload
+  Object.keys(payload).forEach(key => {
+      if (payload[key as keyof typeof payload] === undefined) {
+          delete payload[key as keyof typeof payload];
+      }
+  });
+
+  try {
+    const resp = await fetch(
+      `https://woost-backend-server.onrender.com/api/v1/period/${user._id}/monthly`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      }
+    );
+
+    if (!resp.ok) {
+      const errorData = await resp.text();
+      console.log("Save Error", `Failed to save monthly data to backend. Status: ${resp.status}. ${errorData}`);
+      console.warn("Save monthly record to backend failed:", resp.status, errorData);
+      return null;
+    }
+
+    const responseData = await resp.json();
+    const savedRecord = responseData.data as MonthlyPeriodRecord;
+
+    if (savedRecord) {
+      // Update cache
+      const cacheKey = `${savedRecord.year}-${savedRecord.month}`;
+      setMonthlyDataCache(prev => new Map(prev).set(cacheKey, savedRecord));
+      setCacheVersion(prev => prev + 1);
+
+      // Update userProfile.startDate if this save results in a new most recent period start
+      const newPeriodStartString = recordToSave.actualPeriodStartDate || recordToSave.manualStartDate;
+      if (newPeriodStartString) {
+          const newPeriodStartDate = parseDateString(newPeriodStartString);
+          const currentProfileStartDate = userProfile.startDate ? parseDateString(userProfile.startDate) : null;
+          if (!currentProfileStartDate || newPeriodStartDate > currentProfileStartDate) {
+              if (newPeriodStartDate <= new Date()) { 
+                  updateUserProfile({ startDate: formatDateToLocalYMD(newPeriodStartDate) });
+              }
+          }
+      }
+      // --- CRITICAL: Always recalculate cycle details and predictions after any save ---
+      await calculateCurrentCycleDetails();
+      await updatePredictions();
+      return savedRecord;
+    }
+  } catch (error: any) {
+    console.log("Save Error", `An error occurred while saving: ${error.message}`);
+    console.error("Failed to save monthly record to backend:", error);
+  }
+  return null;
 };
 
   const saveMonthlyDataAdapter = async (data: MonthlyPeriodRecord): Promise<MonthlyPeriodRecord | null> => {
@@ -2042,41 +2023,39 @@ const confirmPeriodOccurred = async (startDate: Date, endDate: Date): Promise<bo
     return false;
   }
 
-  // OPTIMIZATION: Single day confirmation case
+  // Single day confirmation
   if (startDate.getTime() === endDate.getTime()) {
     console.log(`✨ CONTEXT: Single day period confirmation for ${formatDateToLocalYMD(startDate)}`);
-    
-    // For a single day, we can optimize by just setting that one day directly
-    const success = await saveDailyCycleData(startDate, { 
+
+    // Save as a daily log (this will handle all required fields)
+    const success = await saveDailyCycleData(startDate, {
       isPeriodDay: true,
       isManualEntry: true,
       notes: 'Confirmed from period confirmation modal'
     });
-    
+
     if (success) {
       console.log(`✅ CONTEXT: Successfully confirmed single period day: ${formatDateToLocalYMD(startDate)}`);
-      
-      // If we have a previous period start date, we can update cycle length
+
+      // If we have a previous period start date, update cycle length
       if (previousPeriodStartDateString) {
         const previousPeriodStartDate = parseDateString(previousPeriodStartDateString);
-        
+
         if (!isNaN(previousPeriodStartDate.getTime()) && startDate > previousPeriodStartDate) {
           const diffTime = Math.abs(startDate.getTime() - previousPeriodStartDate.getTime());
           const newCycleLength = Math.round(diffTime / (1000 * 60 * 60 * 24));
-          
+
           if (newCycleLength >= 10 && newCycleLength <= 100) {
             console.log(`🔢 CONTEXT: Single day confirmation - calculated new cycle length: ${newCycleLength} days.`);
             try {
-              // Update the cycle length directly with the API
               const token = await AsyncStorage.getItem("userToken");
               if (token) {
                 const payload = {
                   userId: user._id,
                   cycleLength: newCycleLength,
-                  periodLength: userProfile.periodLength || 4,
-                  cycleStartDate: startDate.toISOString(),
+                  periodLength: 1,
+                  cycleStartDate: formatToStartOfDayUTCString(startDate),
                 };
-                
                 const response = await fetch(`https://woost-backend-server.onrender.com/api/v1/period/${user._id}`, {
                   method: "PATCH",
                   headers: {
@@ -2085,11 +2064,10 @@ const confirmPeriodOccurred = async (startDate: Date, endDate: Date): Promise<bo
                   },
                   body: JSON.stringify(payload),
                 });
-                
                 if (response.ok) {
                   console.log(`✅ CONTEXT: Single day confirmation - cycle length updated to ${newCycleLength}`);
-                  updateUserProfile({ 
-                    ...userProfile, 
+                  updateUserProfile({
+                    ...userProfile,
                     cycleLength: newCycleLength,
                     periodLength: 1
                   });
@@ -2103,65 +2081,114 @@ const confirmPeriodOccurred = async (startDate: Date, endDate: Date): Promise<bo
           }
         }
       }
-      
       return true;
     } else {
       console.error(`❌ CONTEXT: Failed to confirm single period day: ${formatDateToLocalYMD(startDate)}`);
       return false;
     }
   }
-  
-  // MULTI-DAY PERIOD CONFIRMATION - Existing logic
+
+  // MULTI-DAY PERIOD CONFIRMATION - FIXED VERSION
   let allSavesSuccessful = true;
   const datesToLog = getDatesBetween(startDate, endDate);
   console.log(`🔄 CONTEXT: Confirming ${datesToLog.length} period days from ${formatDateToLocalYMD(startDate)} to ${formatDateToLocalYMD(endDate)}`);
 
   // Group by month to minimize API calls
- const monthGroups = groupDatesByMonth(datesToLog);
+  const monthGroups = groupDatesByMonth(datesToLog);
 
-  
-
-  // Process each month group
   for (const monthKey of Object.keys(monthGroups)) {
     const [year, month] = monthKey.split('-').map(Number);
     const datesInMonth = monthGroups[monthKey];
 
-    // Update the monthly record for this batch
-    // ...inside confirmPeriodOccurred, when calling saveMonthlyData...
-const payload = {
-  userId: user._id,
-  year,
-  month,
-  cycleLength: userProfile.cycleLength,
-  periodLength: datesInMonth.length,
-  cycleStartDate: formatToStartOfDayUTCString(datesInMonth[0]),
-  cycleEndDate: formatToEndOfDayUTCString(addDays(datesInMonth[0], userProfile.cycleLength - 1)),
-  periodStartDate: formatToStartOfDayUTCString(datesInMonth[0]),
-  periodEndDate: formatToEndOfDayUTCString(datesInMonth[datesInMonth.length - 1]),
-  isPeriod: true,
-  follicularPhase: {/* calculate as in daily log */},
-  ovulatoryPhase: {/* calculate as in daily log */},
-  lutealPhase: {/* calculate as in daily log */},
-  monthlyData: {/* weight, height, avgMood, totalPads, etc. */},
-  dailyRecords: datesInMonth.map(d => ({
-    date: formatToMiddayUTCString(d),
-    isPeriodDay: true,
-    isManualEntry: true,
-    symptoms: [],
-    mood: 'neutral',
-    notes: '',
-    numberOfPads: 0,
-  })),
-  isManuallyStarted: false,
-};
-await saveMonthlyDataAdapter(payload);
+    try {
+      // CRITICAL FIX: Load existing monthly record first, just like saveDailyCycleData does
+      let monthRecord = await getMonthlyData(year, month);
 
-    if (!payload) {
+      if (!monthRecord) {
+        // Create new record with proper structure
+        monthRecord = {
+          userId: user._id,
+          year: year,
+          month: month,
+          cycleLength: userProfile.cycleLength || 28,
+          periodLength: userProfile.periodLength || 5,
+          dailyRecords: [],
+          isHistorical: isDateHistorical(new Date(year, month - 1, 1)),
+        };
+      }
+
+      // Ensure dailyRecords array exists
+      if (!monthRecord.dailyRecords) {
+        monthRecord.dailyRecords = [];
+      }
+
+      // Add/update daily records for each period day in this month
+      datesInMonth.forEach(date => {
+        const dateISOString = formatToMiddayUTCString(date);
+        const existingRecordIndex = monthRecord.dailyRecords.findIndex(
+          (r) => r.date === dateISOString
+        );
+
+        const dailyRecordData = {
+          date: dateISOString,
+          isPeriodDay: true,
+          isManualEntry: true,
+          symptoms: [],
+          mood: 'neutral',
+          notes: 'Confirmed from edit dates',
+          numberOfPads: 0,
+        };
+
+        if (existingRecordIndex > -1) {
+          // Update existing record
+          monthRecord.dailyRecords[existingRecordIndex] = {
+            ...monthRecord.dailyRecords[existingRecordIndex],
+            ...dailyRecordData
+          };
+        } else {
+          // Add new record
+          monthRecord.dailyRecords.push(dailyRecordData);
+        }
+      });
+
+      // Sort daily records by date
+      monthRecord.dailyRecords.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+      // CRITICAL FIX: Recalculate period start/end dates based on actual period days
+      const periodDaysInMonth = monthRecord.dailyRecords.filter(dr => dr.isPeriodDay === true);
+      
+      if (periodDaysInMonth.length > 0) {
+        // Sort by date to find first and last
+        periodDaysInMonth.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+        
+        // Update period start/end dates based on actual period days
+        monthRecord.actualPeriodStartDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(periodDaysInMonth[0].date));
+        monthRecord.actualPeriodEndDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(periodDaysInMonth[periodDaysInMonth.length - 1].date));
+        monthRecord.periodStartDate = monthRecord.actualPeriodStartDate;
+        monthRecord.periodEndDate = monthRecord.actualPeriodEndDate;
+        monthRecord.isPeriod = true;
+        monthRecord.periodLength = periodDaysInMonth.length;
+        
+        console.log(`📊 Recalculated period dates for ${year}-${month} based on ${periodDaysInMonth.length} period days: ${monthRecord.actualPeriodStartDate} to ${monthRecord.actualPeriodEndDate}`);
+      }
+
+      // Use the existing saveMonthlyRecordToBackend function which handles proper payload structure
+      const saved = await saveMonthlyRecordToBackend(monthRecord);
+      
+      if (!saved) {
+        allSavesSuccessful = false;
+        console.warn(`❌ CONTEXT: Failed to save monthly record for ${year}-${month} during confirmPeriodOccurred`);
+      } else {
+        console.log(`✅ CONTEXT: Successfully saved monthly record for ${year}-${month}`);
+      }
+
+    } catch (error) {
+      console.error(`❌ CONTEXT: Error processing month ${year}-${month}:`, error);
       allSavesSuccessful = false;
-      console.warn(`❌ CONTEXT: Failed to save monthly record for ${year}-${month} during confirmPeriodOccurred`);
     }
   }
 
+  // After saving, update profile cycle/period length if possible
   if (allSavesSuccessful && previousPeriodStartDateString) {
     const previousPeriodStartDate = parseDateString(previousPeriodStartDateString);
     const newPeriodStartDate = startDate;
@@ -2173,9 +2200,7 @@ await saveMonthlyDataAdapter(payload);
 
       if (newCycleLength >= 10 && newCycleLength <= 100) {
         console.log(`🔢 CONTEXT: Multi-day confirmation - calculated new cycle length: ${newCycleLength} days with period length: ${periodLengthDays} days`);
-        
         try {
-          // Update the cycle length directly with the API
           const token = await AsyncStorage.getItem("userToken");
           if (token) {
             const payload = {
@@ -2184,7 +2209,6 @@ await saveMonthlyDataAdapter(payload);
               periodLength: periodLengthDays,
               cycleStartDate: newPeriodStartDate.toISOString(),
             };
-            
             const response = await fetch(`https://woost-backend-server.onrender.com/api/v1/period/${user._id}`, {
               method: "PATCH",
               headers: {
@@ -2193,11 +2217,10 @@ await saveMonthlyDataAdapter(payload);
               },
               body: JSON.stringify(payload),
             });
-            
             if (response.ok) {
               console.log(`✅ CONTEXT: Multi-day confirmation - profile updated with cycleLength: ${newCycleLength}, periodLength: ${periodLengthDays}`);
-              updateUserProfile({ 
-                ...userProfile, 
+              updateUserProfile({
+                ...userProfile,
                 cycleLength: newCycleLength,
                 periodLength: periodLengthDays
               });
@@ -2215,127 +2238,139 @@ await saveMonthlyDataAdapter(payload);
   }
 
   if (allSavesSuccessful && datesToLog.length > 0) {
-    Alert.alert("Success", "Period days confirmed and saved.");
+    console.log("Success", "Period days confirmed and saved.");
   } else if (!allSavesSuccessful && datesToLog.length > 0) {
-    Alert.alert("Partial Success", "Some period days may not have been saved correctly.");
+    console.log("Partial Success", "Some period days may not have been saved correctly.");
   }
 
   return allSavesSuccessful;
 };
   
-  const saveDailyCycleData = async (date: Date, dailyDetails: Partial<ExtendedDailyCycleData>): Promise<boolean> => {
-    if (!user?._id) {
-      console.log("Error", "User not authenticated.");
-      return false;
-    }
-    if (date > new Date() && !__DEV__) { 
-      Alert.alert("Invalid Date", "Cannot log data for a future date.");
-      return false;
-    }
+const saveDailyCycleData = async (date: Date, dailyDetails: Partial<ExtendedDailyCycleData>): Promise<boolean> => {
+  if (!user?._id) {
+    console.log("Error", "User not authenticated.");
+    return false;
+  }
+  if (date > new Date() && !__DEV__) { 
+    Alert.alert("Invalid Date", "Cannot log data for a future date.");
+    return false;
+  }
 
-    const year = date.getFullYear();
-    const month = date.getMonth() + 1; 
+  const year = date.getFullYear();
+  const month = date.getMonth() + 1; 
+  const today = new Date();
+  const currentYear = today.getFullYear();
+  const currentMonth = today.getMonth() + 1;
 
-    try {
-      let monthRecord = await getMonthlyData(year, month); // This will now return sanitized data
+  try {
+    let monthRecord = await getMonthlyData(year, month); // This will now return sanitized data
 
-      if (!monthRecord) {
-        monthRecord = {
-          userId: user._id,
-          year: year,
-          month: month,
-          cycleLength: userProfile.cycleLength,
-          periodLength: userProfile.periodLength,
-          dailyRecords: [], 
-          isHistorical: isDateHistorical(new Date(year, month -1, date.getDate())), 
-        };
-      } else {
-        if (monthRecord.isHistorical === undefined) {
-            monthRecord.isHistorical = isDateHistorical(new Date(year, month - 1, 1)); 
-        }
-      }
-      
-      if (!monthRecord.dailyRecords) { 
-        monthRecord.dailyRecords = [];
-      }
-
-      const dateISOString = formatToMiddayUTCString(date);
-      const existingRecordIndex = monthRecord.dailyRecords.findIndex(
-        (r) => r.date === dateISOString
-      );
-
-      const currentIsPeriodDay = dailyDetails.isPeriodDay === true; // Ensures boolean
-
-      const updatedDailyRecordData: ExtendedDailyCycleData = {
-        date: dateISOString,
-        isPeriodDay: currentIsPeriodDay, // boolean
-        symptoms: dailyDetails.symptoms || [],
-        mood: dailyDetails.mood || "neutral",
-        notes: dailyDetails.notes || "",
-        numberOfPads: dailyDetails.numberOfPads !== undefined ? Number(dailyDetails.numberOfPads) : 0, // number
-        isManualEntry: true, // boolean
+    if (!monthRecord) {
+      monthRecord = {
+        userId: user._id,
+        year: year,
+        month: month,
+        cycleLength: userProfile.cycleLength,
+        periodLength: userProfile.periodLength,
+        dailyRecords: [], 
+        isHistorical: isDateHistorical(new Date(year, month -1, date.getDate())), 
       };
-      
-      // Debug log for period status
-      console.log(`📦 PERIOD DEBUG: DailyLogScreen - Saving data: {"isPeriodDay": ${currentIsPeriodDay}, "isPeriodDayType": "${typeof currentIsPeriodDay}"}`);
-
-      if (existingRecordIndex > -1) {
-        const existingRecord = monthRecord.dailyRecords[existingRecordIndex];
-        // Explicitly assign fields from updatedDailyRecordData to ensure correct types and values
-        monthRecord.dailyRecords[existingRecordIndex] = {
-            ...existingRecord, // Spread existing first to keep any other potential fields
-            date: updatedDailyRecordData.date,
-            isPeriodDay: updatedDailyRecordData.isPeriodDay,
-            symptoms: updatedDailyRecordData.symptoms,
-            mood: updatedDailyRecordData.mood,
-            notes: updatedDailyRecordData.notes,
-            numberOfPads: updatedDailyRecordData.numberOfPads,
-            isManualEntry: updatedDailyRecordData.isManualEntry,
-            // any other fields from ExtendedDailyCycleData that might be in updatedDailyRecordData
-        };
-      } else {
-        monthRecord.dailyRecords.push(updatedDailyRecordData);
+    } else {
+      if (monthRecord.isHistorical === undefined) {
+        monthRecord.isHistorical = isDateHistorical(new Date(year, month - 1, 1)); 
       }
-
-      monthRecord.dailyRecords.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
-      // IMPORTANT FIX: Recalculate period start/end dates based ONLY on days that are marked as period days
-      const periodDaysInMonth = monthRecord.dailyRecords.filter(dr => dr.isPeriodDay === true);
-      
-      if (periodDaysInMonth.length > 0) {
-        // Sort by date to find first and last
-        periodDaysInMonth.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-        
-        // Update period start/end dates based on actual period days
-        monthRecord.actualPeriodStartDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(periodDaysInMonth[0].date));
-        monthRecord.actualPeriodEndDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(periodDaysInMonth[periodDaysInMonth.length - 1].date));
-        monthRecord.isPeriod = true;
-        
-        console.log(`📊 Recalculated period dates based on ${periodDaysInMonth.length} period days: ${monthRecord.actualPeriodStartDate} to ${monthRecord.actualPeriodEndDate}`);
-      } else {
-        // If no period days exist, mark the month as not having a period
-        monthRecord.actualPeriodStartDate = undefined;
-        monthRecord.actualPeriodEndDate = undefined;
-        monthRecord.isPeriod = false;
-        console.log("📊 No period days found in this month after update");
-      }
-
-      const savedRecord = await saveMonthlyRecordToBackend(monthRecord);
-      if (savedRecord) {
-        // We need to ensure the local 'monthlyData' state for the selected month is also updated.
-        if (selectedMonth.getFullYear() === year && selectedMonth.getMonth() + 1 === month) {
-          setMonthlyData(savedRecord); // savedRecord is the sanitized version from the backend or post-processing in saveMonthlyRecordToBackend
-        }
-        // invalidateMonth is called by saveMonthlyRecordToBackend if successful, which also increments cacheVersion.
-        return true;
-      }
-      return false;
-    } catch (error) {
-      console.error("Error in saveDailyCycleData:", error);
-      Alert.alert("Error", "Could not save daily cycle data. Please try again.");
-      return false;
     }
-  };
+    
+    if (!monthRecord.dailyRecords) { 
+      monthRecord.dailyRecords = [];
+    }
+
+    const dateISOString = formatToMiddayUTCString(date);
+    const existingRecordIndex = monthRecord.dailyRecords.findIndex(
+      (r) => r.date === dateISOString
+    );
+
+    const currentIsPeriodDay = dailyDetails.isPeriodDay === true; // Ensures boolean
+
+    const updatedDailyRecordData: ExtendedDailyCycleData = {
+      date: dateISOString,
+      isPeriodDay: currentIsPeriodDay, // boolean
+      symptoms: dailyDetails.symptoms || [],
+      mood: dailyDetails.mood || "neutral",
+      notes: dailyDetails.notes || "",
+      numberOfPads: dailyDetails.numberOfPads !== undefined ? Number(dailyDetails.numberOfPads) : 0, // number
+      isManualEntry: true, // boolean
+    };
+    
+    // Debug log for period status
+    console.log(`📦 PERIOD DEBUG: DailyLogScreen - Saving data: {"isPeriodDay": ${currentIsPeriodDay}, "isPeriodDayType": "${typeof currentIsPeriodDay}"}`);
+
+    if (existingRecordIndex > -1) {
+      const existingRecord = monthRecord.dailyRecords[existingRecordIndex];
+      // Explicitly assign fields from updatedDailyRecordData to ensure correct types and values
+      monthRecord.dailyRecords[existingRecordIndex] = {
+          ...existingRecord, // Spread existing first to keep any other potential fields
+          date: updatedDailyRecordData.date,
+          isPeriodDay: updatedDailyRecordData.isPeriodDay,
+          symptoms: updatedDailyRecordData.symptoms,
+          mood: updatedDailyRecordData.mood,
+          notes: updatedDailyRecordData.notes,
+          numberOfPads: updatedDailyRecordData.numberOfPads,
+          isManualEntry: updatedDailyRecordData.isManualEntry,
+      };
+    } else {
+      monthRecord.dailyRecords.push(updatedDailyRecordData);
+    }
+
+    monthRecord.dailyRecords.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+    // IMPORTANT: Recalculate period start/end dates based ONLY on days that are marked as period days
+    const periodDaysInMonth = monthRecord.dailyRecords.filter(dr => dr.isPeriodDay === true);
+    
+    if (periodDaysInMonth.length > 0) {
+      // Sort by date to find first and last
+      periodDaysInMonth.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+      
+      // Update period start/end dates based on actual period days
+      monthRecord.actualPeriodStartDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(periodDaysInMonth[0].date));
+      monthRecord.actualPeriodEndDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(periodDaysInMonth[periodDaysInMonth.length - 1].date));
+      monthRecord.isPeriod = true;
+      
+      console.log(`📊 Recalculated period dates based on ${periodDaysInMonth.length} period days: ${monthRecord.actualPeriodStartDate} to ${monthRecord.actualPeriodEndDate}`);
+    } else {
+      // If no period days exist, mark the month as not having a period
+      monthRecord.actualPeriodStartDate = undefined;
+      monthRecord.actualPeriodEndDate = undefined;
+      monthRecord.isPeriod = false;
+      console.log("📊 No period days found in this month after update");
+    }
+
+    const savedRecord = await saveMonthlyRecordToBackend(monthRecord);
+
+    if (savedRecord) {
+      // We need to ensure the local 'monthlyData' state for the selected month is also updated.
+      if (selectedMonth.getFullYear() === year && selectedMonth.getMonth() + 1 === month) {
+        setMonthlyData(savedRecord); // savedRecord is the sanitized version from the backend or post-processing in saveMonthlyRecordToBackend
+      }
+      // --- CRITICAL: Always recalculate cycle details and predictions after any save ---
+      await calculateCurrentCycleDetails();
+      await loadMonthlyData(year, month); // Reload edited month
+    if (year !== currentYear || month !== currentMonth) {
+      await loadMonthlyData(currentYear, currentMonth); // Reload current month if different
+    }
+    await calculateCurrentCycleDetails();
+    await updatePredictions();
+    setCacheVersion(prev => prev + 1);
+      // invalidateMonth is called by saveMonthlyRecordToBackend if successful, which also increments cacheVersion.
+      return true;
+    }
+    return false;
+  } catch (error) {
+    console.error("Error in saveDailyCycleData:", error);
+    Alert.alert("Error", "Could not save daily cycle data. Please try again.");
+    return false;
+  }
+};
 
   const logPeriodDay = async (
     date: Date,
@@ -2714,7 +2749,18 @@ const getPrediction = async (forceUpdate = false): Promise<PeriodPrediction[] | 
       console.log(`🔍 Using most recent period start: ${mostRecentStartDate}`);
       
       // Use profile data with fallbacks
-      const cycleLength = userProfile.cycleLength > 0 ? userProfile.cycleLength : 28;
+      const allPeriodDays = Array.from(monthlyDataCache.values())
+        .flatMap((month: any) => (month && month.dailyRecords ? month.dailyRecords : []))
+        .filter((r: any) => r.isPeriodDay)
+        .map((r: any) => new Date(r.date))
+        .sort((a, b) => a.getTime() - b.getTime());
+
+      let cycleLength = Number(userProfile.cycleLength) || 28;
+      if (allPeriodDays.length >= 2) {
+        const last = allPeriodDays[allPeriodDays.length - 1];
+        const prev = allPeriodDays[allPeriodDays.length - 2];
+        cycleLength = Math.round((last.getTime() - prev.getTime()) / (1000 * 60 * 60 * 24));
+      }
       const { periodLength: historicalPeriodLength } = getHistoricalCycleData();
       const periodLength = historicalPeriodLength > 0 ? historicalPeriodLength : 
         (userProfile.periodLength > 0 ? userProfile.periodLength : 5);
@@ -3190,39 +3236,38 @@ const updatePredictionTimestamp = (timestamp: number): void => {
       console.log("⚠️ getMostRecentHistoricalDateForPredictions: No user ID available");
       return null;
     }
-    
+
     try {
-      // ALWAYS check records FIRST for the most accurate data
-      console.log("🔍 Fetching period records to find most recent historical date");
+      // Get all monthly records (including current month)
       const allRecords = await getMonthlyPeriodRecords(user._id);
-      
-      if (allRecords && allRecords.length > 0) {
-        const mostRecentFromRecords = findMostRecentHistoricalDate(allRecords);
-        
-        if (mostRecentFromRecords) {
-          console.log(`✅ Found recent period start from records: ${mostRecentFromRecords}`);
-          
-          // Auto-update profile if the date is different
-          if (userProfile.startDate !== mostRecentFromRecords) {
-            console.log(`🔄 Updating profile startDate: ${userProfile.startDate} → ${mostRecentFromRecords}`);
-            // Only update in memory - consider saving to backend if needed
-            setUserProfile(prev => ({ ...prev, startDate: mostRecentFromRecords }));
+
+      // Find the most recent period day in all records
+      let mostRecentDate: string | null = null;
+      for (const record of allRecords) {
+        if (record.dailyRecords && record.dailyRecords.length > 0) {
+          // Find all period days in this record
+          const periodDays = record.dailyRecords
+            .filter(dr => dr.isPeriodDay)
+            .map(dr => dr.date.split('T')[0]);
+          if (periodDays.length > 0) {
+            // Get the latest date in this month
+            const latest = periodDays.sort().reverse()[0];
+            if (!mostRecentDate || latest > mostRecentDate) {
+              mostRecentDate = latest;
+            }
           }
-          
-          return mostRecentFromRecords;
         }
       }
-      
-      // ONLY fallback to userProfile.startDate if no records found
+
+      if (mostRecentDate) {
+        return mostRecentDate;
+      }
+
+      // Fallback to userProfile.startDate if no records found
       if (userProfile.startDate) {
-        console.log(`⚠️ No historical records found, falling back to profile startDate: ${userProfile.startDate}`);
-        const startDateObj = parseDateString(userProfile.startDate);
-        if (!isNaN(startDateObj.getTime()) && startDateObj <= new Date()) {
-          return formatDateToLocalYMD(startDateObj);
-        }
+        return userProfile.startDate;
       }
-      
-      console.log("❌ No valid historical period data found in records or profile");
+
       return null;
     } catch (error) {
       console.error("❌ Error getting most recent historical date:", error);
@@ -3260,7 +3305,11 @@ const updatePredictionTimestamp = (timestamp: number): void => {
       
       // Calculate current cycle details
       await calculateCurrentCycleDetails();
-      
+
+      // Always recalculate predictions and cycle details after loading data
+      await updatePredictions();
+      await calculateCurrentCycleDetails();
+
       // Update cache version to trigger UI updates
       setCacheVersion(prev => prev + 1);
       

@@ -80,7 +80,6 @@ const Birthday = () => {
                         <InputBar
                             value={DOB}
                             onChangeText={setDOB}
-                            placeholder="Date of Birth"
                             type="date"
                         />
 

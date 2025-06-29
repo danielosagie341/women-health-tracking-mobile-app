@@ -221,6 +221,27 @@ const signUp = async (
       // 🔐 CRITICAL FIX: Clear ALL user-specific data from AsyncStorage
       const userId = user?._id;
       const userEmail = user?.email;
+
+       // Aggressively clear all user-related AsyncStorage keys
+        if (userId) {
+          const allKeys = await AsyncStorage.getAllKeys();
+          const userRelatedKeys = allKeys.filter(
+            k =>
+              k.includes(userId) ||
+              k.startsWith("userProfile_") ||
+              k.startsWith("confirmed_periods_") ||
+              k.startsWith("notifications_") ||
+              k.startsWith("monthlyDataCache") ||
+              k.startsWith("user_notifications_list_") ||
+              k.startsWith("predictionTimestamp_") ||
+              k.startsWith("nonClinicalData_") ||
+              k.startsWith("clinicalData_") ||
+              k.startsWith("biochemicalData_") ||
+              k.startsWith("period_")
+          );
+          await AsyncStorage.multiRemove(userRelatedKeys);
+        }
+
       
       // Remove basic auth data
       await AsyncStorage.removeItem("user");
@@ -255,7 +276,6 @@ const signUp = async (
     } catch (error) {
       console.error("❌ Error during sign out:", error);
       // Even if cleanup fails, still sign out the user
-      setUser(null);
       router.push("/(auth)");
     } finally {
       setLoading(false);
