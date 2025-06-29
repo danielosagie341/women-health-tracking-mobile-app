@@ -2088,7 +2088,7 @@ const confirmPeriodOccurred = async (startDate: Date, endDate: Date): Promise<bo
     }
   }
 
-  // MULTI-DAY PERIOD CONFIRMATION - FIXED VERSION
+  // MULTI-DAY PERIOD CONFIRMATION - REPLACE MODE (NO PATCHING)
   let allSavesSuccessful = true;
   const datesToLog = getDatesBetween(startDate, endDate);
   console.log(`🔄 CONTEXT: Confirming ${datesToLog.length} period days from ${formatDateToLocalYMD(startDate)} to ${formatDateToLocalYMD(endDate)}`);
@@ -2101,34 +2101,28 @@ const confirmPeriodOccurred = async (startDate: Date, endDate: Date): Promise<bo
     const datesInMonth = monthGroups[monthKey];
 
     try {
-      // CRITICAL FIX: Load existing monthly record first, just like saveDailyCycleData does
-      let monthRecord = await getMonthlyData(year, month);
+      // CRITICAL CHANGE: Create completely fresh record instead of loading existing
+      console.log(`🔄 CONTEXT: Creating fresh monthly record for ${year}-${month} (replacing any existing data)`);
+      
+      const monthRecord = {
+        userId: user._id,
+        year: year,
+        month: month,
+        cycleLength: userProfile.cycleLength || 28,
+        periodLength: userProfile.periodLength || 5,
+        dailyRecords: [],
+        isHistorical: isDateHistorical(new Date(year, month - 1, 1)),
+        actualPeriodStartDate: undefined,
+        actualPeriodEndDate: undefined,
+        periodStartDate: undefined,
+        periodEndDate: undefined,
+        isPeriod: false,
+      };
 
-      if (!monthRecord) {
-        // Create new record with proper structure
-        monthRecord = {
-          userId: user._id,
-          year: year,
-          month: month,
-          cycleLength: userProfile.cycleLength || 28,
-          periodLength: userProfile.periodLength || 5,
-          dailyRecords: [],
-          isHistorical: isDateHistorical(new Date(year, month - 1, 1)),
-        };
-      }
-
-      // Ensure dailyRecords array exists
-      if (!monthRecord.dailyRecords) {
-        monthRecord.dailyRecords = [];
-      }
-
-      // Add/update daily records for each period day in this month
+      // Add daily records ONLY for the confirmed period days
       datesInMonth.forEach(date => {
         const dateISOString = formatToMiddayUTCString(date);
-        const existingRecordIndex = monthRecord.dailyRecords.findIndex(
-          (r) => r.date === dateISOString
-        );
-
+        
         const dailyRecordData = {
           date: dateISOString,
           isPeriodDay: true,
@@ -2139,47 +2133,37 @@ const confirmPeriodOccurred = async (startDate: Date, endDate: Date): Promise<bo
           numberOfPads: 0,
         };
 
-        if (existingRecordIndex > -1) {
-          // Update existing record
-          monthRecord.dailyRecords[existingRecordIndex] = {
-            ...monthRecord.dailyRecords[existingRecordIndex],
-            ...dailyRecordData
-          };
-        } else {
-          // Add new record
-          monthRecord.dailyRecords.push(dailyRecordData);
-        }
+        monthRecord.dailyRecords.push(dailyRecordData);
       });
 
       // Sort daily records by date
       monthRecord.dailyRecords.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
-      // CRITICAL FIX: Recalculate period start/end dates based on actual period days
-      const periodDaysInMonth = monthRecord.dailyRecords.filter(dr => dr.isPeriodDay === true);
-      
-      if (periodDaysInMonth.length > 0) {
+      // Calculate period start/end dates based on the period days
+      if (monthRecord.dailyRecords.length > 0) {
         // Sort by date to find first and last
-        periodDaysInMonth.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+        const periodDays = monthRecord.dailyRecords.filter(dr => dr.isPeriodDay === true);
+        periodDays.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
         
-        // Update period start/end dates based on actual period days
-        monthRecord.actualPeriodStartDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(periodDaysInMonth[0].date));
-        monthRecord.actualPeriodEndDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(periodDaysInMonth[periodDaysInMonth.length - 1].date));
+        // Set period dates based on actual period days
+        monthRecord.actualPeriodStartDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(periodDays[0].date));
+        monthRecord.actualPeriodEndDate = formatDateToLocalYMD(parseISOToLocalDateMidnight(periodDays[periodDays.length - 1].date));
         monthRecord.periodStartDate = monthRecord.actualPeriodStartDate;
         monthRecord.periodEndDate = monthRecord.actualPeriodEndDate;
         monthRecord.isPeriod = true;
-        monthRecord.periodLength = periodDaysInMonth.length;
+        monthRecord.periodLength = periodDays.length;
         
-        console.log(`📊 Recalculated period dates for ${year}-${month} based on ${periodDaysInMonth.length} period days: ${monthRecord.actualPeriodStartDate} to ${monthRecord.actualPeriodEndDate}`);
+        console.log(`📊 Set period dates for ${year}-${month} with ${periodDays.length} period days: ${monthRecord.actualPeriodStartDate} to ${monthRecord.actualPeriodEndDate}`);
       }
 
-      // Use the existing saveMonthlyRecordToBackend function which handles proper payload structure
+      // Use the existing saveMonthlyRecordToBackend function to save the fresh record
       const saved = await saveMonthlyRecordToBackend(monthRecord);
       
       if (!saved) {
         allSavesSuccessful = false;
-        console.warn(`❌ CONTEXT: Failed to save monthly record for ${year}-${month} during confirmPeriodOccurred`);
+        console.warn(`❌ CONTEXT: Failed to save fresh monthly record for ${year}-${month} during confirmPeriodOccurred`);
       } else {
-        console.log(`✅ CONTEXT: Successfully saved monthly record for ${year}-${month}`);
+        console.log(`✅ CONTEXT: Successfully saved fresh monthly record for ${year}-${month} (replaced any existing data)`);
       }
 
     } catch (error) {
