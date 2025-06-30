@@ -191,7 +191,7 @@ const DailyLogScreen = () => {
       const dateText = isToday ? 'today' : selectedDate.toDateString();
       Alert.alert('Success', `Daily log saved successfully for ${dateText}!`);
       
-      router.push("/(app)/(home)");
+      router.push("/(app)/(settings)/cycle-calendar-screen");
     } catch (error) {
       Alert.alert('Error', 'Failed to save daily log');
       console.error('Error saving daily log:', error);

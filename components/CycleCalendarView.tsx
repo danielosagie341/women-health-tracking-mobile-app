@@ -388,7 +388,7 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
           : parseInt(String(userProfile.periodLength).replace(" days", "") || "5", 10);
         
         // Ovulation typically occurs 14 days before the next period
-        const ovulationDay = Math.max(cycleLength - 14, periodLength + 1);
+        const ovulationDay = Math.max(cycleLength - 13, periodLength + 1);
         
         // Calculate fertility window (5 days before to 1 day after ovulation)
         const fertileStart = ovulationDay - 5;
@@ -785,12 +785,17 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
         )}
 
         {!isViewingHistorical && (
-          <View style={styles.legendInfo}>
-            <Text style={styles.legendSubtext}>
-              {isPredictionsEnabled ? 
-                "Predictions based on your cycle history" :
-                "Enable predictions in settings to see future dates"
-              }
+          <View style={[styles.legendInfo, { backgroundColor: '#f8f4ff', borderRadius: 8, padding: 10, marginTop: 12, shadowColor: '#9976A7', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 4, elevation: 2 }]}> 
+            <Text style={[styles.legendSubtext, { color: '#6c4f8d', fontWeight: '600', fontSize: 13, letterSpacing: 0.2, textAlign: 'center' }]}> 
+              {isPredictionsEnabled ? (
+                <>
+                  <FontAwesome name="magic" size={13} color="#9976A7" /> Predictions based on your <Text style={{ fontWeight: 'bold', color: '#9976A7' }}>cycle history</Text>
+                </>
+              ) : (
+                <>
+                  <FontAwesome name="exclamation-circle" size={13} color="#d32f2f" /> Enable predictions in <Text style={{ fontWeight: 'bold', color: '#d32f2f' }}>settings</Text> to see future dates
+                </>
+              )}
             </Text>
           </View>
         )}

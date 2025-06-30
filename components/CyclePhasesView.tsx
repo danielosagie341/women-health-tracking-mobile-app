@@ -129,7 +129,7 @@ const CyclePhasesView = () => {
       days: Math.round((mostFertileEnd.getTime() - mostFertileStart.getTime()) / (1000 * 60 * 60 * 24)) + 1,
     },
     {
-      name: 'Ovulatory',
+      name: 'Predicted Ovulation',
       color: PHASE_COLORS.Ovulatory,
       startDate: ovulationDate,
       endDate: ovulationDate,

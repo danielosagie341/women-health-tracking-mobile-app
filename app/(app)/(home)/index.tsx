@@ -370,6 +370,22 @@ const determineCurrentPeriodStatus = () => {
     );
   };
 
+  // Calculate the current cycle day
+  function getCycleDay(lastPeriodStart: Date, nextPeriodStart: Date): number {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const start = new Date(lastPeriodStart);
+    start.setHours(0, 0, 0, 0);
+    const next = new Date(nextPeriodStart);
+    next.setHours(0, 0, 0, 0);
+
+    if (today < start) return 1; // Before period start
+    if (today >= next) return 1; // New cycle should start
+
+    // Days since last period start, inclusive
+    return Math.floor((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+  }
+
   const handlePeriodConfirmation = async (occurred: boolean) => {
     if (!currentOverdueDay || typeof confirmPeriodOccurred !== 'function') return;
     
@@ -503,9 +519,9 @@ const determineCurrentPeriodStatus = () => {
     ? currentCycleStatusFromService.phase
     : "Unknown"; // Fallback
 
-  const cycleDayDisplay = !isLoadingCycleStatusService && currentCycleStatusFromService
-    ? currentCycleStatusFromService.cycleDay
-    : 1; // Fallback
+  const cycleDayDisplay = (lastPeriodStart && nextPeriodDate)
+    ? getCycleDay(lastPeriodStart, nextPeriodDate)
+    : 1;
 
   const fertilityStatusDisplay: string = !isLoadingCycleStatusService && currentCycleStatusFromService
     ? currentCycleStatusFromService.fertilityStatus
