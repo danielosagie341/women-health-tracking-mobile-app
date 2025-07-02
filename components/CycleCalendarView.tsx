@@ -104,6 +104,44 @@ interface CycleCalendarViewProps {
   };
 }
 
+function getPrevMonth(year: number, month: number) {
+  let newMonth = month - 1;
+  let newYear = year;
+  if (newMonth <= 0) {
+    newMonth = 12;
+    newYear -= 1;
+  }
+  return { year: newYear, month: newMonth };
+}
+
+
+  // --- 1. Helpers for cross-month predictions
+  function getPredictedPeriodDatesForMonth(
+    viewingYear: number,
+    viewingMonth: number,
+    lastPeriodStart: Date | null,
+    cycleLength: number,
+    periodLength: number
+  ): string[] {
+    if (!lastPeriodStart || !cycleLength || !periodLength) return [];
+    const result: string[] = [];
+    // Go back one cycle to cover cross-month predictions
+    for (let offset = -1; offset <= 1; offset++) {
+      const predictedStart = new Date(lastPeriodStart);
+      predictedStart.setDate(predictedStart.getDate() + (cycleLength * offset));
+      for (let i = 0; i < periodLength; i++) {
+        const date = new Date(predictedStart);
+        date.setDate(predictedStart.getDate() + i);
+        // Only include dates in the current viewing month
+        if (date.getFullYear() === viewingYear && date.getMonth() + 1 === viewingMonth) {
+          result.push(date.toISOString().split('T')[0]);
+        }
+      }
+    }
+    return result;
+  }
+  
+
 // Helper function to format date to YYYY-MM-DD using local components
 // const formatDateToLocalYMD = (date: Date): string => {
 //   const year = date.getFullYear();
@@ -135,17 +173,20 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
     monthlyDataCache
   } = useUserProfile();
 
-  const isPredictionsEnabled = userProfile.isPredictionsEnabled ?? true;
-  const nextPredictedPeriodStart = currentCycleDetails?.predictedNextPeriodStartDate;
-
-
-  let allPeriodDays: Date[] = [];
+    let allPeriodDays: Date[] = [];
   if (typeof monthlyDataCache === "object" && monthlyDataCache.size > 0) {
     allPeriodDays = Array.from(monthlyDataCache.values())
       .flatMap((month: any) => (month && month.dailyRecords ? month.dailyRecords : []))
       .filter((r: any) => r.isPeriodDay)
       .map((r: any) => new Date(r.date));
   }
+
+  // State for calendar navigation and view mode
+  const [viewMode, setViewMode] = useState<'month' | 'year'>(initialViewMode);
+  const [currentDate, setCurrentDate] = useState(new Date());
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const isPredictionsEnabled = userProfile.isPredictionsEnabled ?? true;
+  const nextPredictedPeriodStart = currentCycleDetails?.predictedNextPeriodStartDate;
   const cycles = groupPeriodDaysIntoCycles(allPeriodDays);
   const lastCycle = cycles.length > 0 ? cycles[cycles.length - 1] : null;
   const prevCycle = cycles.length > 1 ? cycles[cycles.length - 2] : null;
@@ -155,24 +196,35 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
     : userProfile.cycleLength || 28;
   const periodLength = lastCycle ? lastCycle.length : userProfile.periodLength || 5;
   const lastPeriodStart = lastCycle ? lastCycle.startDate : (userProfile.startDate ? new Date(userProfile.startDate) : null);
+  const viewingYear = currentDate.getFullYear();
+  const viewingMonth = currentDate.getMonth() + 1;
+  const ovulationDayIndex = cycleLength - 14; // Standard model
+const fertileStartOffset = ovulationDayIndex - 5;
+const fertileEndOffset = ovulationDayIndex;
 
-  let predictivePeriodDates: string[] = [];
-  if (lastPeriodStart && cycleLength && periodLength) {
-    const start = new Date(new Date(lastPeriodStart).getTime() + cycleLength * 24 * 60 * 60 * 1000);
-    for (let i = 0; i < periodLength; i++) {
-      const date = new Date(start);
-      date.setDate(start.getDate() + i);
-      predictivePeriodDates.push(date.toISOString().split('T')[0]);
-    }
-  }
+const predictiveFertilityDates = useMemo(() => {
+  return getPredictedFertilityDatesForMonth(
+    viewingYear,
+    viewingMonth,
+    lastPeriodStart,
+    cycleLength,
+    fertileStartOffset,
+    fertileEndOffset
+  );
+}, [viewingYear, viewingMonth, lastPeriodStart, cycleLength]);
+
+  const predictivePeriodDates = useMemo(() => {
+    return getPredictedPeriodDatesForMonth(
+      viewingYear,
+      viewingMonth,
+      lastPeriodStart,
+      cycleLength,
+      periodLength
+    );
+  }, [viewingYear, viewingMonth, lastPeriodStart, cycleLength, periodLength]);
 
   console.log("Predicted next period start:", nextPredictedPeriodStart);
   console.log("Predictive period dates:", predictivePeriodDates);
-
-  // State for calendar navigation and view mode
-  const [viewMode, setViewMode] = useState<'month' | 'year'>(initialViewMode);
-  const [currentDate, setCurrentDate] = useState(new Date());
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
 
   // State for async period data
   const [periodData, setPeriodData] = useState<{
@@ -205,9 +257,52 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
     }
   }, [currentDate.getMonth(), currentDate.getFullYear(), isHistoricalMonth, loadMonthlyData, cacheVersion]);
 
+  useEffect(() => {
+    const viewingYear = currentDate.getFullYear();
+    const viewingMonth = currentDate.getMonth() + 1;
+
+    // Always load the currently viewed month if it's historical
+    if (isHistoricalMonth(currentDate)) {
+      loadMonthlyData(viewingYear, viewingMonth);
+    }
+
+    // Always load the previous month (even if not viewing it)
+    const { year: prevYear, month: prevMonth } = getPrevMonth(viewingYear, viewingMonth);
+    loadMonthlyData(prevYear, prevMonth);
+
+  }, [
+    currentDate.getMonth(),
+    currentDate.getFullYear(),
+    isHistoricalMonth,
+    loadMonthlyData,
+    cacheVersion
+  ]);
+
+  function getPredictedFertilityDatesForMonth(
+    viewingYear: number,
+    viewingMonth: number,
+    lastPeriodStart: Date | null,
+    cycleLength: number,
+    fertileStartOffset: number, // e.g. ovulationDayIndex - 5
+    fertileEndOffset: number    // e.g. ovulationDayIndex
+  ): string[] {
+    if (!lastPeriodStart || !cycleLength) return [];
+    const result: string[] = [];
+    for (let offset = -1; offset <= 1; offset++) {
+      const predictedStart = new Date(lastPeriodStart);
+      predictedStart.setDate(predictedStart.getDate() + (cycleLength * offset));
+      for (let i = fertileStartOffset; i <= fertileEndOffset; i++) {
+        const date = new Date(predictedStart);
+        date.setDate(predictedStart.getDate() + i - 1);
+        if (date.getFullYear() === viewingYear && date.getMonth() + 1 === viewingMonth) {
+          result.push(date.toISOString().split('T')[0]);
+        }
+      }
+    }
+    return result;
+  }
+
   // Extract cycle data from user profile or monthly data (for any month with data)
-  const viewingYear = currentDate.getFullYear();
-  const viewingMonth = currentDate.getMonth() + 1;
   const isViewingHistorical = isHistoricalMonth(currentDate);
   
   // Use monthly data if available (regardless of whether it's historical or current month)
@@ -456,7 +551,7 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
 
   
   // Apply predictions setting to fertility data (only show for future dates when predictions are enabled)
-  const filteredHighFertility = isPredictionsEnabled ? allFertilityDates : fertilityWindows.historical;
+ const filteredHighFertility = isPredictionsEnabled ? predictiveFertilityDates : [];
 
   
   // Helper function to generate month days using the centralized utility
@@ -568,7 +663,6 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
     filteredHighFertility, 
     isPredictionsEnabled
   ]);
-
 
   // Month view navigation handlers
   const goToPreviousMonth = useCallback(() => {
@@ -765,12 +859,12 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
       <View style={styles.legendContainer}>
         <View style={styles.legendItem}>
           <View style={[styles.legendColor, { backgroundColor: PHASE_COLORS.menstrual }]} />
-          <Text style={styles.legendText}>Historical Periods</Text>
+          <Text style={styles.legendText}>Period</Text>
         </View>
         
         {isPredictionsEnabled && predictivePeriodDates.length > 0 && (
           <View style={styles.legendItem}>
-            <View style={[styles.legendColor, { backgroundColor: `rgba(255, 0, 0, 0.175)` }]} />
+            <View style={[styles.legendColor, { backgroundColor: `red` }]} />
             <Text style={styles.legendText}>Predicted Periods</Text>
           </View>
         )}

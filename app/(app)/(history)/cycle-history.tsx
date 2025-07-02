@@ -1,14 +1,26 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Dimensions, RefreshControl } from 'react-native';
 import { useUserProfile } from '@/context/profile_context';
 import { Calendar } from 'react-native-calendars';
-import { format, isSameMonth, isSameYear, parseISO, addDays } from 'date-fns'; // Added addDays
+import { format, isSameMonth, isSameYear, parseISO, addDays, formatDate } from 'date-fns'; // Added addDays
 import { FontAwesome } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 import type { MonthlyPeriodRecord } from '@/sevices/monthly-period.service'; // For type clarity
 import { groupPeriodDaysIntoCycles } from '@/utils/period-length-calculator';
+
+// Add this helper function near the top of your file
+function getPrevMonth(year: number, month: number, offset: number) {
+  // month: 1-based (1=Jan)
+  let newMonth = month - offset;
+  let newYear = year;
+  while (newMonth <= 0) {
+    newMonth += 12;
+    newYear -= 1;
+  }
+  return { year: newYear, month: newMonth };
+}
 
 /**
  * CycleHistoryScreen component displays historical cycle data,
@@ -25,7 +37,7 @@ const CycleHistoryScreen = () => {
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [markedDates, setMarkedDates] = useState({});
   const [historyMonths, setHistoryMonths] = useState<{year: number, month: number, startDate?: string}[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
   
   // Get methods from UserProfile context
   const { 
@@ -55,11 +67,11 @@ const CycleHistoryScreen = () => {
   const loadAdditionalHistoricalData = async (currentYear: number, currentMonth: number) => {
     // Load additional months 3-6 in background
     for (let i = 3; i <= 6; i++) {
-      const prevDate = new Date(currentYear, currentMonth - 1 - i, 1);
-      const prevMonthNum = prevDate.getMonth() + 1; // 1-based
-      const prevYearNum = prevDate.getFullYear();
-      
+      let prevYearNum, prevMonthNum;
       try {
+        const result = getPrevMonth(currentYear, currentMonth, i);
+        prevYearNum = result.year;
+        prevMonthNum = result.month;
         await loadMonthlyData(prevYearNum, prevMonthNum);
         console.log(`📦 Background loaded: ${prevYearNum}-${prevMonthNum}`);
         
@@ -89,11 +101,11 @@ const CycleHistoryScreen = () => {
         
         // Load only past 2 months initially to speed up initial load
         for (let i = 1; i <= 2; i++) {
-          const prevDate = new Date(currentYear, currentMonth - 1 - i, 1);
-          const prevMonthNum = prevDate.getMonth() + 1; // 1-based
-          const prevYearNum = prevDate.getFullYear();
-          
+          let prevYearNum, prevMonthNum;
           try {
+            const result = getPrevMonth(currentYear, currentMonth, i);
+            prevYearNum = result.year;
+            prevMonthNum = result.month;
             await loadMonthlyData(prevYearNum, prevMonthNum);
             console.log(`✅ Loaded historical data for ${prevYearNum}-${prevMonthNum}`);
           } catch (error) {
@@ -448,7 +460,7 @@ const CycleHistoryScreen = () => {
 const PHASE_COLORS = {
   Menstrual: '#E091E0',
   Follicular: '#9976A7',
-  Ovulatory: '#70C1B3',
+  Ovulatory: 'blue',
   MostFertile: '#FFB347',
   Luteal: '#F9C74F',
 };
@@ -461,23 +473,24 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
     const cycleLength = selectedRecord.cycleLength;
 
     const periodStart = startDate;
-    const periodEnd = addDays(periodStart, periodLength - 1);
+    const periodEnd = new Date(periodStart.getTime() + (periodLength - 1) * 24 * 60 * 60 * 1000);
+    const nextPeriodStart = new Date(periodStart.getTime() + cycleLength * 24 * 60 * 60 * 1000);
 
-    // Follicular: periodStart to periodEnd + 14 days
+    // Ovulation day: cycleLength - 14 (counting from periodStart, day 1)
+    const ovulationDayIndex = cycleLength - 14;
+    const ovulationDate = new Date(periodStart.getTime() + (ovulationDayIndex - 1) * 24 * 60 * 60 * 1000);
+
+    // Follicular phase: periodStart to ovulationDate (inclusive)
     const follicularStart = periodStart;
-    const follicularEnd = addDays(periodEnd, 14);
+    const follicularEnd = ovulationDate;
 
-    // Ovulation: predicted on follicularEnd
-    const ovulationDate = follicularEnd;
+    // Fertile window: ovulationDate - 5 days to ovulationDate (inclusive)
+    const mostFertileStart = new Date(ovulationDate.getTime() - 5 * 24 * 60 * 60 * 1000);
+    const mostFertileEnd = ovulationDate;
 
-    // Most Fertile: periodEnd + 9 days to ovulationDate + 1 day
-    const mostFertileStart = addDays(periodEnd, 9);
-    const mostFertileEnd = addDays(ovulationDate, 1);
-
-    // Luteal: ovulationDate + 1 day to next period start
-    const lutealStart = addDays(ovulationDate, 1);
-    const nextPeriodStart = addDays(periodStart, cycleLength);
-    const lutealEnd = addDays(nextPeriodStart, -1);
+    // Luteal phase: ovulationDate + 1 day to day before next period
+    const lutealStart = new Date(ovulationDate.getTime() + 1 * 24 * 60 * 60 * 1000);
+    const lutealEnd = new Date(nextPeriodStart.getTime() - 1 * 24 * 60 * 60 * 1000);
 
     const phases = [
       {
@@ -549,7 +562,9 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
                 {phase.name}
               </Text>
               <Text style={styles.phaseDates}>
-                {format(phase.startDate, 'MMM d')} - {format(phase.endDate, 'MMM d')}
+                {format(phase.startDate, 'MMM d') === format(phase.endDate, 'MMM d')
+                  ? format(phase.startDate, 'MMM d')
+                  : `${format(phase.startDate, 'MMM d')} - ${format(phase.endDate, 'MMM d')}`}
               </Text>
             </View>
           ))}
@@ -573,15 +588,15 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
         <View style={styles.analyticsGrid}>
           <View style={styles.analyticsCard}>
             <Text style={styles.analyticsValue}>{cyclesTrackedUpToSelected}</Text>
-            <Text style={styles.analyticsLabel}>Cycles Tracked (Up to this)</Text>
+            <Text style={styles.analyticsLabel}>Cycles Tracked</Text>
           </View>
           <View style={styles.analyticsCard}>
             <Text style={styles.analyticsValue}>{averageCycleLengthUpToSelected}</Text>
-            <Text style={styles.analyticsLabel}>Avg. Cycle (Up to this)</Text>
+            <Text style={styles.analyticsLabel}>Average Cycle for the month</Text>
           </View>
           <View style={styles.analyticsCard}>
             <Text style={styles.analyticsValue}>{averagePeriodLengthUpToSelected}</Text>
-            <Text style={styles.analyticsLabel}>Avg. Period (Up to this)</Text>
+            <Text style={styles.analyticsLabel}>Average Period for the month</Text>
           </View>
         </View>
         {phasesDisplay}
@@ -618,6 +633,28 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
     : null;
   const lastPeriodStart = lastCycle ? lastCycle.startDate : null;
 
+  const handleManualRefresh = async () => {
+    setIsLoading(true);
+    try {
+      // Reload current and previous months (customize as needed)
+      const today = new Date();
+      const currentYear = today.getFullYear();
+      const currentMonth = today.getMonth() + 1;
+      await loadMonthlyData(currentYear, currentMonth);
+      for (let i = 1; i <= 2; i++) {
+        const prevDate = new Date(currentYear, currentMonth - 1 - i, 1);
+        const prevMonthNum = prevDate.getMonth() + 1;
+        const prevYearNum = prevDate.getFullYear();
+        await loadMonthlyData(prevYearNum, prevMonthNum);
+      }
+      generateHistoryMonths();
+      generateMarkedDates();
+    } catch (error) {
+      console.error("Manual refresh failed:", error);
+    }
+    setIsLoading(false);
+  };
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.container}>
@@ -629,7 +666,13 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
           <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
         
-        <Text style={styles.title}>Cycle History</Text>
+        {/* Header with refresh icon */}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 12 }}>
+          <Text style={styles.title}>Cycle History</Text>
+          <TouchableOpacity onPress={handleManualRefresh} style={{ padding: 8 }} accessibilityLabel="Refresh">
+            <FontAwesome name="refresh" size={22} color="#9976A7" />
+          </TouchableOpacity>
+        </View>
         
         {isLoading ? (
           <View style={styles.loaderContainer}>
@@ -640,6 +683,14 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
           <ScrollView 
             style={styles.scrollContainer}
             showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl
+                refreshing={isLoading}
+                onRefresh={handleManualRefresh}
+                colors={["#9976A7"]}
+                tintColor="#9976A7"
+              />
+            }
           >
             {/* Calendar View */}            
             <View style={styles.calendarContainer}>
@@ -676,7 +727,18 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
               <Text style={styles.sectionTitle}>Historical Cycles</Text>
               
               {historyMonths.length > 0 ? (
-                historyMonths.map((item, index) => (
+              historyMonths.map((item, index) => {
+                // Calculate predicted ovulation date for this month
+                let ovulationDateStr = "";
+                if (item.startDate && userProfile.cycleLength) {
+                  const periodStart = new Date(item.startDate);
+                  const cycleLength = userProfile.cycleLength;
+                  const ovulationDayIndex = cycleLength - 14;
+                  const ovulationDate = new Date(periodStart.getTime() + (ovulationDayIndex - 1) * 24 * 60 * 60 * 1000);
+                  ovulationDateStr = `Predicted Ovulation: ${format(ovulationDate, 'MMM d')}`;
+                }
+
+                return (
                   <TouchableOpacity 
                     key={`${item.year}-${item.month}`} 
                     style={styles.historyItem}
@@ -692,13 +754,21 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
                           Period started: {formatDateToMonthDay(item.startDate)}
                         </Text>
                       )}
+
+                      {/* Predicted Ovulation */}
+                      {ovulationDateStr && (
+                        <Text style={styles.periodDates}>
+                          {ovulationDateStr}
+                        </Text>
+                      )}
                     </View>
                     <FontAwesome name="chevron-right" size={16} color="#9976A7" />
                   </TouchableOpacity>
-                ))
-              ) : (
-                renderEmptyState()
-              )}
+                );
+              })
+            ) : (
+              renderEmptyState()
+            )}
             </View>
           </ScrollView>
         )}

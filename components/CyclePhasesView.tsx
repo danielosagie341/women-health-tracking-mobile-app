@@ -9,7 +9,7 @@ const { width } = Dimensions.get('window');
 const PHASE_COLORS = {
   Menstrual: '#E091E0',
   Follicular: '#9976A7',
-  Ovulatory: '#70C1B3',
+  Ovulatory: 'blue',
   MostFertile: '#FFB347',
   Luteal: '#F9C74F',
 };
@@ -88,23 +88,27 @@ const CyclePhasesView = () => {
 
   // Calculate phase dates
   const periodStart = new Date(lastPeriodStart);
-  const periodEnd = new Date(periodStart.getTime() + (periodLength - 1) * 24 * 60 * 60 * 1000);
 
-  // Follicular: periodStart to periodEnd + 14 days
-  const follicularStart = periodStart;
-  const follicularEnd = new Date(periodEnd.getTime() + 14 * 24 * 60 * 60 * 1000);
+const periodEnd = new Date(periodStart.getTime() + (periodLength - 1) * 24 * 60 * 60 * 1000);
+const nextPeriodStart = new Date(periodStart.getTime() + cycleLength * 24 * 60 * 60 * 1000);
 
-  // Ovulation: predicted on follicularEnd
-  const ovulationDate = follicularEnd;
+// Ovulation day: cycleLength - 14 (counting from periodStart, day 1)
+const ovulationDayIndex = cycleLength - 14;
+const ovulationDate = new Date(periodStart.getTime() + (ovulationDayIndex - 1) * 24 * 60 * 60 * 1000);
 
-  // Most Fertile: periodEnd + 9 days to ovulationDate + 1 day
-  const mostFertileStart = new Date(periodEnd.getTime() + 9 * 24 * 60 * 60 * 1000);
-  const mostFertileEnd = new Date(ovulationDate.getTime() + 1 * 24 * 60 * 60 * 1000);
+// Follicular phase: periodStart to ovulationDate (inclusive)
+const follicularStart = periodStart;
+const follicularEnd = ovulationDate;
 
-  // Luteal: ovulationDate + 1 day to next period start
-  const lutealStart = new Date(ovulationDate.getTime() + 1 * 24 * 60 * 60 * 1000);
-  const nextPeriodStart = new Date(periodStart.getTime() + cycleLength * 24 * 60 * 60 * 1000);
-  const lutealEnd = new Date(nextPeriodStart.getTime() - 1 * 24 * 60 * 60 * 1000);
+// Fertile window: ovulationDate - 5 days to ovulationDate (inclusive)
+const mostFertileStart = new Date(ovulationDate.getTime() - 5 * 24 * 60 * 60 * 1000);
+const mostFertileEnd = ovulationDate;
+
+// Luteal phase: ovulationDate + 1 day to day before next period
+const lutealStart = new Date(ovulationDate.getTime() + 1 * 24 * 60 * 60 * 1000);
+const lutealEnd = new Date(nextPeriodStart.getTime() - 1 * 24 * 60 * 60 * 1000);
+
+
 
   const phases = [
     {
@@ -202,7 +206,9 @@ return (
                 {phase.name}
               </Text>
               <Text style={styles.phaseDates}>
-                {formatDate(phase.startDate)} - {formatDate(phase.endDate)}
+                {formatDate(phase.startDate) === formatDate(phase.endDate)
+                  ? formatDate(phase.startDate)
+                  : `${formatDate(phase.startDate)} - ${formatDate(phase.endDate)}`}
               </Text>
             </View>
           );
