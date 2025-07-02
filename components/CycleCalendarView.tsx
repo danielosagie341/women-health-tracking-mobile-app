@@ -114,6 +114,13 @@ function getPrevMonth(year: number, month: number) {
   return { year: newYear, month: newMonth };
 }
 
+function isDateInFutureOrToday(dateStr: string): boolean {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const date = new Date(dateStr);
+  date.setHours(0, 0, 0, 0);
+  return date >= today;
+}
 
   // --- 1. Helpers for cross-month predictions
   function getPredictedPeriodDatesForMonth(
@@ -293,7 +300,7 @@ const predictiveFertilityDates = useMemo(() => {
       predictedStart.setDate(predictedStart.getDate() + (cycleLength * offset));
       for (let i = fertileStartOffset; i <= fertileEndOffset; i++) {
         const date = new Date(predictedStart);
-        date.setDate(predictedStart.getDate() + i - 1);
+        date.setDate(predictedStart.getDate() + i );
         if (date.getFullYear() === viewingYear && date.getMonth() + 1 === viewingMonth) {
           result.push(date.toISOString().split('T')[0]);
         }
@@ -483,11 +490,10 @@ const predictiveFertilityDates = useMemo(() => {
           : parseInt(String(userProfile.periodLength).replace(" days", "") || "5", 10);
         
         // Ovulation typically occurs 14 days before the next period
-        const ovulationDay = Math.max(cycleLength - 13, periodLength + 1);
-        
-        // Calculate fertility window (5 days before to 1 day after ovulation)
+        // Correct, matches phases and history
+        const ovulationDay = cycleLength - 14;
         const fertileStart = ovulationDay - 5;
-        const fertileEnd = ovulationDay + 1;
+        const fertileEnd = ovulationDay;
 
         // Find most recent period start by looking for first period day in a sequence
         const periodDays = [...cachedMonthlyData.dailyRecords]
@@ -549,9 +555,17 @@ const predictiveFertilityDates = useMemo(() => {
     [fertilityWindows, isPredictionsEnabled]
   );
 
-  
-  // Apply predictions setting to fertility data (only show for future dates when predictions are enabled)
- const filteredHighFertility = isPredictionsEnabled ? predictiveFertilityDates : [];
+  const filteredPredictivePeriodDates = useMemo(() => {
+    return predictivePeriodDates.filter(isDateInFutureOrToday);
+  }, [predictivePeriodDates]);
+
+  // Filter predictive fertility dates to only today or future
+  const filteredPredictiveFertilityDates = useMemo(() => {
+    return predictiveFertilityDates.filter(isDateInFutureOrToday);
+  }, [predictiveFertilityDates]);
+
+  // Use these filtered arrays in your calendar rendering logic:
+  const filteredHighFertility = isPredictionsEnabled ? filteredPredictiveFertilityDates : [];
 
   
   // Helper function to generate month days using the centralized utility
@@ -590,10 +604,10 @@ const predictiveFertilityDates = useMemo(() => {
         day,
         isCurrentMonth: false,
         date: dateStr,
-        isPeriod: historicalPeriodDates.includes(dateStr) || 
-                  (isPredictionsEnabled && predictivePeriodDates.includes(dateStr)),
+        isPeriod: historicalPeriodDates.includes(dateStr) ||
+              (isPredictionsEnabled && filteredPredictivePeriodDates.includes(dateStr)),
         isHistoricalPeriod: historicalPeriodDates.includes(dateStr),
-        isPredictivePeriod: isPredictionsEnabled && predictivePeriodDates.includes(dateStr),
+        isPredictivePeriod: isPredictionsEnabled && filteredPredictivePeriodDates.includes(dateStr),
         isToday: dateStr === todayStr,
         isHighFertility: filteredHighFertility.includes(dateStr),
         isOvulation: false,
@@ -609,14 +623,15 @@ const predictiveFertilityDates = useMemo(() => {
         isCurrentMonth: true,
         date: dateStr,
         isPeriod: historicalPeriodDates.includes(dateStr) || 
-                  (isPredictionsEnabled && predictivePeriodDates.includes(dateStr)),
+                  (isPredictionsEnabled && filteredPredictivePeriodDates.includes(dateStr)),
         isHistoricalPeriod: historicalPeriodDates.includes(dateStr),
-        isPredictivePeriod: isPredictionsEnabled && predictivePeriodDates.includes(dateStr),
+        isPredictivePeriod: isPredictionsEnabled && filteredPredictivePeriodDates.includes(dateStr),
         isToday: dateStr === todayStr,
         isHighFertility: filteredHighFertility.includes(dateStr),
         isOvulation: false,
       });
     }
+
     
     // Fill remaining slots with next month days
     const totalSlots = days.length > 35 ? 42 : 35;
@@ -630,9 +645,9 @@ const predictiveFertilityDates = useMemo(() => {
         isCurrentMonth: false,
         date: dateStr,
         isPeriod: historicalPeriodDates.includes(dateStr) || 
-                  (isPredictionsEnabled && predictivePeriodDates.includes(dateStr)),
+                  (isPredictionsEnabled && filteredPredictivePeriodDates.includes(dateStr)),
         isHistoricalPeriod: historicalPeriodDates.includes(dateStr),
-        isPredictivePeriod: isPredictionsEnabled && predictivePeriodDates.includes(dateStr),
+        isPredictivePeriod: isPredictionsEnabled && filteredPredictivePeriodDates.includes(dateStr),
         isToday: dateStr === todayStr,
         isHighFertility: filteredHighFertility.includes(dateStr),
         isOvulation: false,

@@ -139,6 +139,20 @@ export default function EditDate() {
         setIsSaving(false);
         return;
       }
+
+      // 🚫 Block future dates
+      const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const start = new Date(selectedStartDate + "T00:00:00");
+        const end = new Date(selectedEndDate + "T00:00:00");
+        if (start > today || end > today) {
+          Alert.alert(
+            "Invalid Date",
+            "You cannot log a period start or end date in the future."
+          );
+        setIsSaving(false);
+        return;
+      }
       
       const calculatedPeriodLength = calculatePeriodLength();
       if (calculatedPeriodLength <= 0) {

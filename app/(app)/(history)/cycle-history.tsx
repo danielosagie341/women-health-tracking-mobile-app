@@ -478,11 +478,11 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
 
     // Ovulation day: cycleLength - 14 (counting from periodStart, day 1)
     const ovulationDayIndex = cycleLength - 14;
-    const ovulationDate = new Date(periodStart.getTime() + (ovulationDayIndex - 1) * 24 * 60 * 60 * 1000);
+    const ovulationDate = new Date(periodStart.getTime() + (ovulationDayIndex) * 24 * 60 * 60 * 1000);
 
     // Follicular phase: periodStart to ovulationDate (inclusive)
     const follicularStart = periodStart;
-    const follicularEnd = ovulationDate;
+    const follicularEnd = new Date(periodStart.getTime() + (ovulationDayIndex - 1) * 24 * 60 * 60 * 1000);;
 
     // Fertile window: ovulationDate - 5 days to ovulationDate (inclusive)
     const mostFertileStart = new Date(ovulationDate.getTime() - 5 * 24 * 60 * 60 * 1000);
@@ -734,7 +734,7 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
                   const periodStart = new Date(item.startDate);
                   const cycleLength = userProfile.cycleLength;
                   const ovulationDayIndex = cycleLength - 14;
-                  const ovulationDate = new Date(periodStart.getTime() + (ovulationDayIndex - 1) * 24 * 60 * 60 * 1000);
+                  const ovulationDate = new Date(periodStart.getTime() + (ovulationDayIndex) * 24 * 60 * 60 * 1000);
                   ovulationDateStr = `Predicted Ovulation: ${format(ovulationDate, 'MMM d')}`;
                 }
 

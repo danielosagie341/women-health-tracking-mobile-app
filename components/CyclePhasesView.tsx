@@ -88,25 +88,24 @@ const CyclePhasesView = () => {
 
   // Calculate phase dates
   const periodStart = new Date(lastPeriodStart);
+    const periodEnd = new Date(periodStart.getTime() + (periodLength - 1) * 24 * 60 * 60 * 1000);
+    const nextPeriodStart = new Date(periodStart.getTime() + cycleLength * 24 * 60 * 60 * 1000);
 
-const periodEnd = new Date(periodStart.getTime() + (periodLength - 1) * 24 * 60 * 60 * 1000);
-const nextPeriodStart = new Date(periodStart.getTime() + cycleLength * 24 * 60 * 60 * 1000);
+    // Ovulation day: cycleLength - 14 (counting from periodStart, day 1)
+    const ovulationDayIndex = cycleLength - 14;
+    const ovulationDate = new Date(periodStart.getTime() + (ovulationDayIndex) * 24 * 60 * 60 * 1000);
 
-// Ovulation day: cycleLength - 14 (counting from periodStart, day 1)
-const ovulationDayIndex = cycleLength - 14;
-const ovulationDate = new Date(periodStart.getTime() + (ovulationDayIndex - 1) * 24 * 60 * 60 * 1000);
+    // Follicular phase: periodStart to ovulationDate (inclusive)
+    const follicularStart = periodStart;
+    const follicularEnd = new Date(periodStart.getTime() + (ovulationDayIndex - 1) * 24 * 60 * 60 * 1000);;
 
-// Follicular phase: periodStart to ovulationDate (inclusive)
-const follicularStart = periodStart;
-const follicularEnd = ovulationDate;
+    // Fertile window: ovulationDate - 5 days to ovulationDate (inclusive)
+    const mostFertileStart = new Date(ovulationDate.getTime() - 5 * 24 * 60 * 60 * 1000);
+    const mostFertileEnd = ovulationDate;
 
-// Fertile window: ovulationDate - 5 days to ovulationDate (inclusive)
-const mostFertileStart = new Date(ovulationDate.getTime() - 5 * 24 * 60 * 60 * 1000);
-const mostFertileEnd = ovulationDate;
-
-// Luteal phase: ovulationDate + 1 day to day before next period
-const lutealStart = new Date(ovulationDate.getTime() + 1 * 24 * 60 * 60 * 1000);
-const lutealEnd = new Date(nextPeriodStart.getTime() - 1 * 24 * 60 * 60 * 1000);
+    // Luteal phase: ovulationDate + 1 day to day before next period
+    const lutealStart = new Date(ovulationDate.getTime() + 1 * 24 * 60 * 60 * 1000);
+    const lutealEnd = new Date(nextPeriodStart.getTime() - 1 * 24 * 60 * 60 * 1000);
 
 
 
