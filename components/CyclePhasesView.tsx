@@ -10,7 +10,7 @@ const PHASE_COLORS = {
   Menstrual: '#E091E0',
   Follicular: '#9976A7',
   Ovulatory: 'blue',
-  MostFertile: '#FFB347',
+  MostFertile: '#70C1B3',
   Luteal: '#F9C74F',
 };
 

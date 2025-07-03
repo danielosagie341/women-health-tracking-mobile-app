@@ -31,6 +31,7 @@ interface CalendarDay {
   isPredictivePeriod: boolean;
   isToday: boolean;
   isHighFertility: boolean;
+  isLuteal: boolean; 
   isOvulation: boolean;
 }
 
@@ -55,36 +56,40 @@ const PHASE_COLORS = {
 
 // Calendar styling functions with visual indicators
 const getDayBackgroundStyle = (day: CalendarDay) => {
-  // Debug: Log what we're checking for each day
-  // console.log(`🎨 Day ${day.day} (${day.date}):`, {
-  //   isPeriod: day.isPeriod,
-  //   isHistoricalPeriod: day.isHistoricalPeriod,
-  //   isPredictivePeriod: day.isPredictivePeriod,
-  //   isOvulation: day.isOvulation,
-  //   isHighFertility: day.isHighFertility
-  // });
-  
-  // Check period days first - isPeriod should be true if historical or predictive is true.
   if (day.isPeriod) {
     if (day.isHistoricalPeriod) {
-      return { backgroundColor: `${PHASE_COLORS.menstrual}CC` };  // Pink with 80% opacity
+      return { backgroundColor: `${PHASE_COLORS.menstrual}CC` };
     } else if (day.isPredictivePeriod) {
-      return { backgroundColor: `${PHASE_COLORS.menstrual}99` };  // Pink with 60% opacity
+      return { backgroundColor: `${PHASE_COLORS.menstrual}99` };
     }
-    // If isPeriod is true, but neither historical nor predictive (which should be avoided by correct flag setting),
-    // you might want a default period color here. For now, assuming one of the specific flags will be true if isPeriod is true.
   }
-  
   if (day.isOvulation) {
-    return { backgroundColor: `${PHASE_COLORS.ovulation}CC` };  // Teal with 80% opacity
+    return { backgroundColor: 'blue' }; // Ovulatory phase (priority)
   }
-  
   if (day.isHighFertility) {
-    return { backgroundColor: `${PHASE_COLORS.follicular}CC` };  // Purple with 80% opacity
+    return { backgroundColor: `${PHASE_COLORS.ovulation}CC` }; // Most Fertile (teal)
   }
-  
+  if (day.isLuteal) {
+    return { backgroundColor: `${PHASE_COLORS.luteal}CC` }; // Luteal (yellow)
+  }
   return {};
 };
+
+
+function getMostRecentHistoricalRecord(monthlyDataCache: Map<any, any>) {
+  let latestDate: Date | null = null;
+  let latestRecord: any = null;
+  monthlyDataCache.forEach((month: any) => {
+    if (month && month.periodStartDate) {
+      const d = new Date(month.periodStartDate);
+      if (!latestDate || d > latestDate) {
+        latestDate = d;
+        latestRecord = month;
+      }
+    }
+  });
+  return latestRecord;
+}
 
 const getIndicatorColor = (day: CalendarDay) => {
   if (day.isHistoricalPeriod) return PHASE_COLORS.menstrual; // Corrected: Was ovulation
@@ -208,6 +213,58 @@ const CycleCalendarView: React.FC<CycleCalendarViewProps> = ({
   const ovulationDayIndex = cycleLength - 14; // Standard model
 const fertileStartOffset = ovulationDayIndex - 5;
 const fertileEndOffset = ovulationDayIndex;
+
+// Gather all period start dates from monthlyDataCache
+let periodStartDates: Date[] = [];
+if (typeof monthlyDataCache === "object" && monthlyDataCache.size > 0) {
+  periodStartDates = Array.from(monthlyDataCache.values())
+    .map((month: any) => month && month.periodStartDate ? new Date(month.periodStartDate) : null)
+    .filter((d: Date | null) => d && !isNaN(d.getTime())) as Date[];
+}
+
+// Sort in descending order (latest first)
+periodStartDates.sort((a, b) => b.getTime() - a.getTime());
+
+let actualCycleLength = userProfile.cycleLength || 28;
+if (periodStartDates.length >= 2) {
+  actualCycleLength = Math.round((periodStartDates[0].getTime() - periodStartDates[1].getTime()) / (1000 * 60 * 60 * 24));
+}
+const baseStartDate = periodStartDates[0] || null;
+
+function generateYearlyPredictions(
+  baseStartDate: Date,
+  cycleLength: number,
+  periodLength: number
+) {
+  const predictions: string[] = [];
+  let predictedStart = new Date(baseStartDate);
+
+  // Go until the end of the year
+  const endOfYear = new Date(baseStartDate.getFullYear(), 11, 31);
+
+  while (predictedStart <= endOfYear) {
+    for (let i = 0; i < periodLength; i++) {
+      const date = new Date(predictedStart);
+      date.setDate(predictedStart.getDate() + i);
+      if (date > baseStartDate && date <= endOfYear) {
+        predictions.push(date.toISOString().split('T')[0]);
+      }
+    }
+    predictedStart.setDate(predictedStart.getDate() + cycleLength);
+  }
+  return predictions;
+}
+
+const mostRecentRecord = useMemo(() => getMostRecentHistoricalRecord(monthlyDataCache), [monthlyDataCache]);
+const baseCycleLength =
+  typeof mostRecentRecord?.cycleLength === 'number' && mostRecentRecord.cycleLength > 0
+    && mostRecentRecord.cycleLength
+const basePeriodLength = mostRecentRecord?.periodLength;
+
+const yearlyPredictedPeriodDates = useMemo(() => {
+  if (!baseStartDate) return [];
+  return generateYearlyPredictions(baseStartDate, actualCycleLength, basePeriodLength);
+}, [baseStartDate, actualCycleLength, basePeriodLength]);
 
 const predictiveFertilityDates = useMemo(() => {
   return getPredictedFertilityDatesForMonth(
@@ -549,6 +606,48 @@ const predictiveFertilityDates = useMemo(() => {
     calculateFertilityWindows();
   }, [hasMonthlyData, cachedMonthlyData, cycleLength, isViewingHistorical, userProfile.cycleLength]);
 
+  // Only for the current cycle (not historical months)
+  const isCurrentCycle = (date: Date) => {
+    if (!lastPeriodStart || !cycleLength) return false;
+    const nextPeriodStart = new Date(lastPeriodStart.getTime() + cycleLength * 24 * 60 * 60 * 1000);
+    return date >= lastPeriodStart && date < nextPeriodStart;
+  };
+
+  const ovulationDate = lastPeriodStart && cycleLength
+    ? new Date(lastPeriodStart.getTime() + (cycleLength - 14) * 24 * 60 * 60 * 1000)
+    : null;
+
+  const mostFertileStart = ovulationDate
+    ? new Date(ovulationDate.getTime() - 5 * 24 * 60 * 60 * 1000)
+    : null;
+  const mostFertileEnd = ovulationDate;
+
+  const lutealStart = ovulationDate
+    ? new Date(ovulationDate.getTime() + 1 * 24 * 60 * 60 * 1000)
+    : null;
+  const lutealEnd = lastPeriodStart && cycleLength
+    ? new Date(lastPeriodStart.getTime() + cycleLength * 24 * 60 * 60 * 1000 - 1 * 24 * 60 * 60 * 1000)
+    : null;
+
+  // Helper to get YYYY-MM-DD
+  const toYMD = (date: Date) => date.toISOString().split('T')[0];
+
+  // Generate sets for fast lookup
+  const ovulationDayStr = ovulationDate ? toYMD(ovulationDate) : null;
+  const mostFertileDaysSet = new Set<string>();
+  if (mostFertileStart && mostFertileEnd) {
+    for (let d = new Date(mostFertileStart); d <= mostFertileEnd; d.setDate(d.getDate() + 1)) {
+      mostFertileDaysSet.add(toYMD(new Date(d)));
+    }
+  }
+  const lutealDaysSet = new Set<string>();
+  if (lutealStart && lutealEnd) {
+    for (let d = new Date(lutealStart); d <= lutealEnd; d.setDate(d.getDate() + 1)) {
+      lutealDaysSet.add(toYMD(new Date(d)));
+    }
+  }
+
+
   // Combine historical and predictive fertility dates based on prediction settings
   const allFertilityDates = useMemo(() => 
     [...fertilityWindows.historical, ...(isPredictionsEnabled ? fertilityWindows.predictive : [])],
@@ -556,8 +655,16 @@ const predictiveFertilityDates = useMemo(() => {
   );
 
   const filteredPredictivePeriodDates = useMemo(() => {
-    return predictivePeriodDates.filter(isDateInFutureOrToday);
-  }, [predictivePeriodDates]);
+    return yearlyPredictedPeriodDates.filter(dateStr => {
+      const date = new Date(dateStr);
+      // Only show predictions for this month and NOT if it's already a historical period day
+      return (
+        date.getFullYear() === viewingYear &&
+        date.getMonth() + 1 === viewingMonth &&
+        !historicalPeriodDates.includes(dateStr)
+      );
+    });
+  }, [yearlyPredictedPeriodDates, viewingYear, viewingMonth, historicalPeriodDates]);
 
   // Filter predictive fertility dates to only today or future
   const filteredPredictiveFertilityDates = useMemo(() => {
@@ -596,41 +703,31 @@ const predictiveFertilityDates = useMemo(() => {
     const prevMonthLastDay = new Date(year, month, 0).getDate();
     
     // Previous month days
-    for (let i = startingDay - 1; i >= 0; i--) {
-      const day = prevMonthLastDay - i;
-      const date = new Date(year, month - 1, day);
-      const dateStr = formatDateToLocalYMD(date);
-      days.push({
-        day,
-        isCurrentMonth: false,
-        date: dateStr,
-        isPeriod: historicalPeriodDates.includes(dateStr) ||
-              (isPredictionsEnabled && filteredPredictivePeriodDates.includes(dateStr)),
-        isHistoricalPeriod: historicalPeriodDates.includes(dateStr),
-        isPredictivePeriod: isPredictionsEnabled && filteredPredictivePeriodDates.includes(dateStr),
-        isToday: dateStr === todayStr,
-        isHighFertility: filteredHighFertility.includes(dateStr),
-        isOvulation: false,
-      });
-    }
-    
-    // Current month days
     for (let day = 1; day <= daysInMonth; day++) {
-      const date = new Date(year, month, day);
-      const dateStr = formatDateToLocalYMD(date);
-      days.push({
-        day,
-        isCurrentMonth: true,
-        date: dateStr,
-        isPeriod: historicalPeriodDates.includes(dateStr) || 
-                  (isPredictionsEnabled && filteredPredictivePeriodDates.includes(dateStr)),
-        isHistoricalPeriod: historicalPeriodDates.includes(dateStr),
-        isPredictivePeriod: isPredictionsEnabled && filteredPredictivePeriodDates.includes(dateStr),
-        isToday: dateStr === todayStr,
-        isHighFertility: filteredHighFertility.includes(dateStr),
-        isOvulation: false,
-      });
-    }
+    const date = new Date(year, month, day);
+    const dateStr = formatDateToLocalYMD(date);
+
+    // Only mark ovulation, most fertile, luteal for current cycle
+    const isCurrent = isCurrentCycle(date);
+
+    const isOvulation = isCurrent && ovulationDayStr === dateStr;
+    const isMostFertile = isCurrent && mostFertileDaysSet.has(dateStr) && !isOvulation;
+    const isLuteal = isCurrent && lutealDaysSet.has(dateStr);
+
+    days.push({
+      day,
+      isCurrentMonth: true,
+      date: dateStr,
+      isPeriod: historicalPeriodDates.includes(dateStr) || 
+                (isPredictionsEnabled && filteredPredictivePeriodDates.includes(dateStr)),
+      isHistoricalPeriod: historicalPeriodDates.includes(dateStr),
+      isPredictivePeriod: isPredictionsEnabled && filteredPredictivePeriodDates.includes(dateStr),
+      isToday: dateStr === todayStr,
+      isHighFertility: isMostFertile,
+      isOvulation: isOvulation,
+      isLuteal: isLuteal,
+    });
+  }
 
     
     // Fill remaining slots with next month days
@@ -651,6 +748,7 @@ const predictiveFertilityDates = useMemo(() => {
         isToday: dateStr === todayStr,
         isHighFertility: filteredHighFertility.includes(dateStr),
         isOvulation: false,
+        isLuteal: false
       });
     }
 
@@ -749,6 +847,15 @@ const predictiveFertilityDates = useMemo(() => {
   const renderMonthView = () => {
     const days = generateMonthDays();
     
+    const getPhaseDotColor = (day: CalendarDay) => {
+      if (day.isOvulation) return 'blue'; // Ovulation (priority)
+      if (day.isLuteal) return PHASE_COLORS.luteal; // Luteal (yellow)
+      if (day.isHighFertility) return PHASE_COLORS.ovulation; // Most Fertile (teal)
+      if (day.isPredictivePeriod) return 'red'; // Predicted period
+      if (day.isHistoricalPeriod) return PHASE_COLORS.menstrual; // Historical period
+      return 'transparent';
+    };
+
     // Define background fill colors for different period types
     const historicalPeriodFillColor = 'rgba(153, 118, 167, 0.175)'; // Purple with ~17.5% opacity
     const predictivePeriodFillColor = 'rgba(255, 0, 0, 0.175)'; // Red with ~17.5% opacity
@@ -762,50 +869,44 @@ const predictiveFertilityDates = useMemo(() => {
         </View>
         
         <View style={styles.daysGrid}>
-          {days.map((day, index) => {
-            // Determine background color based on period type
-            let backgroundColor = 'transparent';
-            if (day.isHistoricalPeriod) {
-              backgroundColor = historicalPeriodFillColor;
-            } else if (day.isPredictivePeriod) {
-              backgroundColor = predictivePeriodFillColor;
-            }
+        {days.map((day, index) => {
+          // Determine background color based on period type
+          let backgroundColor = 'transparent';
+          if (day.isHistoricalPeriod) {
+            backgroundColor = historicalPeriodFillColor;
+          } else if (day.isPredictivePeriod) {
+            backgroundColor = predictivePeriodFillColor;
+          }
 
-            return (
-              <TouchableOpacity
-                key={index}
-                style={[
-                  styles.dayCell,
-                  !day.isCurrentMonth && styles.inactiveDay,
-                  day.isToday && styles.todayCell
-                ]}
-                onPress={() => onDatePress && onDatePress(day.date)}
-              >
-                <View style={[
-                  styles.dayContent,
-                  { backgroundColor }
+          return (
+            <TouchableOpacity
+              key={index}
+              style={[
+                styles.dayCell,
+                !day.isCurrentMonth && styles.inactiveDay,
+                day.isToday && styles.todayCell
+              ]}
+              onPress={() => onDatePress && onDatePress(day.date)}
+            >
+              <View style={[
+                styles.dayContent,
+                { backgroundColor }
+              ]}>
+                <Text style={[
+                  styles.dayText,
+                  !day.isCurrentMonth && styles.inactiveDayText,
+                  day.isToday && styles.todayText,
+                  day.isPeriod && styles.periodDayText
                 ]}>
-                  {(day.isPeriod || day.isHighFertility) && (
-                    <View 
-                      style={[
-                        styles.indicatorDot, 
-                        { backgroundColor: getIndicatorColor(day.date) } 
-                      ]} 
-                    />
-                  )}
-                  
-                  <Text style={[
-                    styles.dayText,
-                    !day.isCurrentMonth && styles.inactiveDayText,
-                    day.isToday && styles.todayText,
-                    day.isPeriod && styles.periodDayText
-                  ]}>
-                    {day.day}
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            );
-          })}
+                  {day.day}
+                </Text>
+                {(day.isPredictivePeriod || day.isOvulation || day.isLuteal || day.isHighFertility || day.isHistoricalPeriod) && (
+                  <View style={[styles.indicatorDot, { backgroundColor: getPhaseDotColor(day) }]} />
+                )}
+              </View>
+            </TouchableOpacity>
+          );
+        })}
         </View>
       </View>
     );
@@ -876,22 +977,22 @@ const predictiveFertilityDates = useMemo(() => {
           <View style={[styles.legendColor, { backgroundColor: PHASE_COLORS.menstrual }]} />
           <Text style={styles.legendText}>Period</Text>
         </View>
-        
-        {isPredictionsEnabled && predictivePeriodDates.length > 0 && (
-          <View style={styles.legendItem}>
-            <View style={[styles.legendColor, { backgroundColor: `red` }]} />
-            <Text style={styles.legendText}>Predicted Periods</Text>
-          </View>
-        )}
-
-        {allFertilityDates.length > 0 && (
-          <>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendColor, { backgroundColor: PHASE_COLORS.ovulation }]} />
-              <Text style={styles.legendText}>Most Fertile Days</Text>
-            </View>
-          </>
-        )}
+        <View style={styles.legendItem}>
+          <View style={[styles.legendColor, { backgroundColor: 'red' }]} />
+          <Text style={styles.legendText}>Predicted Period</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendColor, { backgroundColor: 'blue' }]} />
+          <Text style={styles.legendText}>Ovulation</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendColor, { backgroundColor: PHASE_COLORS.luteal }]} />
+          <Text style={styles.legendText}>Luteal Phase</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendColor, { backgroundColor: PHASE_COLORS.ovulation }]} />
+          <Text style={styles.legendText}>Most Fertile</Text>
+        </View>
 
         {!isViewingHistorical && (
           <View style={[styles.legendInfo, { backgroundColor: '#f8f4ff', borderRadius: 8, padding: 10, marginTop: 12, shadowColor: '#9976A7', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 4, elevation: 2 }]}> 
@@ -1001,11 +1102,11 @@ const styles = StyleSheet.create({
   },
   indicatorDot: {
     position: 'absolute',
-    top: 2,
-    right: 2,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    top: 4,
+    right: 4,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   periodText: {
     color: '#fff',
@@ -1059,6 +1160,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
+    alignItems: 'center',
     padding: 10,
     borderTopWidth: 1,
     borderTopColor: '#eee',

@@ -22,6 +22,12 @@ function getPrevMonth(year: number, month: number, offset: number) {
   return { year: newYear, month: newMonth };
 }
 
+function getNextCycleStartDate(historyMonths: {year: number, month: number, startDate?: string}[], index: number): string | null {
+  if (index === 0) return null; // Newest month, no "next" cycle
+  const next = historyMonths[index - 1]; // Because months are sorted newest first
+  return next?.startDate || null;
+}
+
 /**
  * CycleHistoryScreen component displays historical cycle data,
  * including a calendar view of past periods and analytics about cycle patterns.
@@ -453,131 +459,156 @@ const CycleHistoryScreen = () => {
     const { selectedRecord, cyclesTrackedUpToSelected, averageCycleLengthUpToSelected, averagePeriodLengthUpToSelected } = historicalCycleAnalysis;
     console.log("CycleHistoryScreen: renderSelectedMonthHistoricalAnalysis - selectedRecord for phases:", JSON.stringify(selectedRecord, null, 2));
     
+    // Find the index of the selected month in historyMonths
+    const selectedIndex = historyMonths.findIndex(
+      m => m.year === selectedRecord.year && m.month === selectedRecord.month
+    );
+
+    // Get this period's start date
+    const thisStart = selectedRecord.periodStartDate ? new Date(selectedRecord.periodStartDate) : null;
+
+    // Find the next cycle's start date (previous in the array, since sorted newest first)
+    const nextStartStr = selectedIndex > 0 ? historyMonths[selectedIndex - 1]?.startDate : null;
+    const nextStart = nextStartStr ? new Date(nextStartStr) : null;
+
+    // Calculate the correct cycle length for this month
+    let actualCycleLength: string = '-';
+    if (selectedIndex === 0 && mostRecentActualCycleLength) {
+      // Most recent entry: use the most recent actual cycle length
+      actualCycleLength = mostRecentActualCycleLength.toString();
+    } else if (selectedIndex === historyMonths.length - 1) {
+      // Earliest entry: use default/user profile cycle length
+      actualCycleLength = userProfile.cycleLength ? userProfile.cycleLength.toString() : '-';
+    } else if (thisStart && nextStart) {
+      // All others: use days between this and next period start
+      actualCycleLength = Math.round((nextStart.getTime() - thisStart.getTime()) / (1000 * 60 * 60 * 24)).toString();
+    }
+
     // Then replace your phasesDisplay calculation with:
     // Inside renderSelectedMonthHistoricalAnalysis function where phasesDisplay is defined:
 
-// Define phase colors (add Most Fertile)
-const PHASE_COLORS = {
-  Menstrual: '#E091E0',
-  Follicular: '#9976A7',
-  Ovulatory: 'blue',
-  MostFertile: '#FFB347',
-  Luteal: '#F9C74F',
-};
+    // Define phase colors (add Most Fertile)
+    const PHASE_COLORS = {
+      Menstrual: '#E091E0',
+      Follicular: '#9976A7',
+      Ovulatory: 'blue',
+      MostFertile: '#70C1B3',
+      Luteal: '#F9C74F',
+    };
 
-let phasesDisplay: React.JSX.Element | null = null;
-if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRecord.cycleLength) {
-  try {
-    const startDate = parseISO(selectedRecord.periodStartDate); // YYYY-MM-DD
-    const periodLength = selectedRecord.periodLength;
-    const cycleLength = selectedRecord.cycleLength;
+    let phasesDisplay: React.JSX.Element | null = null;
+    if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRecord.cycleLength) {
+      try {
+        const startDate = parseISO(selectedRecord.periodStartDate); // YYYY-MM-DD
+        const periodLength = selectedRecord.periodLength;
+        const cycleLength = actualCycleLength !== '-' ? Number(actualCycleLength) : userProfile.cycleLength;
 
-    const periodStart = startDate;
-    const periodEnd = new Date(periodStart.getTime() + (periodLength - 1) * 24 * 60 * 60 * 1000);
-    const nextPeriodStart = new Date(periodStart.getTime() + cycleLength * 24 * 60 * 60 * 1000);
+        const periodStart = startDate;
+        const periodEnd = new Date(periodStart.getTime() + (periodLength - 1) * 24 * 60 * 60 * 1000);
+        const nextPeriodStart = new Date(periodStart.getTime() + cycleLength * 24 * 60 * 60 * 1000);
 
-    // Ovulation day: cycleLength - 14 (counting from periodStart, day 1)
-    const ovulationDayIndex = cycleLength - 14;
-    const ovulationDate = new Date(periodStart.getTime() + (ovulationDayIndex) * 24 * 60 * 60 * 1000);
+        // Ovulation day: cycleLength - 14 (counting from periodStart, day 1)
+        const ovulationDayIndex = cycleLength - 14;
+        const ovulationDate = new Date(periodStart.getTime() + (ovulationDayIndex) * 24 * 60 * 60 * 1000);
 
-    // Follicular phase: periodStart to ovulationDate (inclusive)
-    const follicularStart = periodStart;
-    const follicularEnd = new Date(periodStart.getTime() + (ovulationDayIndex - 1) * 24 * 60 * 60 * 1000);;
+        // Follicular phase: periodStart to ovulationDate (inclusive)
+        const follicularStart = periodStart;
+        const follicularEnd = new Date(periodStart.getTime() + (ovulationDayIndex - 1) * 24 * 60 * 60 * 1000);;
 
-    // Fertile window: ovulationDate - 5 days to ovulationDate (inclusive)
-    const mostFertileStart = new Date(ovulationDate.getTime() - 5 * 24 * 60 * 60 * 1000);
-    const mostFertileEnd = ovulationDate;
+        // Fertile window: ovulationDate - 5 days to ovulationDate (inclusive)
+        const mostFertileStart = new Date(ovulationDate.getTime() - 5 * 24 * 60 * 60 * 1000);
+        const mostFertileEnd = ovulationDate;
 
-    // Luteal phase: ovulationDate + 1 day to day before next period
-    const lutealStart = new Date(ovulationDate.getTime() + 1 * 24 * 60 * 60 * 1000);
-    const lutealEnd = new Date(nextPeriodStart.getTime() - 1 * 24 * 60 * 60 * 1000);
+        // Luteal phase: ovulationDate + 1 day to day before next period
+        const lutealStart = new Date(ovulationDate.getTime() + 1 * 24 * 60 * 60 * 1000);
+        const lutealEnd = new Date(nextPeriodStart.getTime() - 1 * 24 * 60 * 60 * 1000);
 
-    const phases = [
-      {
-        name: 'Menstrual',
-        color: PHASE_COLORS.Menstrual,
-        startDate: periodStart,
-        endDate: periodEnd,
-        days: Math.round((periodEnd.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24)) + 1,
-      },
-      {
-        name: 'Follicular',
-        color: PHASE_COLORS.Follicular,
-        startDate: follicularStart,
-        endDate: follicularEnd,
-        days: Math.round((follicularEnd.getTime() - follicularStart.getTime()) / (1000 * 60 * 60 * 24)) + 1,
-      },
-      {
-        name: 'Most Fertile',
-        color: PHASE_COLORS.MostFertile,
-        startDate: mostFertileStart,
-        endDate: mostFertileEnd,
-        days: Math.round((mostFertileEnd.getTime() - mostFertileStart.getTime()) / (1000 * 60 * 60 * 24)) + 1,
-      },
-      {
-        name: 'Ovulatory',
-        color: PHASE_COLORS.Ovulatory,
-        startDate: ovulationDate,
-        endDate: ovulationDate,
-        days: 1,
-      },
-      {
-        name: 'Luteal',
-        color: PHASE_COLORS.Luteal,
-        startDate: lutealStart,
-        endDate: lutealEnd,
-        days: Math.round((lutealEnd.getTime() - lutealStart.getTime()) / (1000 * 60 * 60 * 24)) + 1,
-      }
-    ];
+        const phases = [
+          {
+            name: 'Menstrual',
+            color: PHASE_COLORS.Menstrual,
+            startDate: periodStart,
+            endDate: periodEnd,
+            days: Math.round((periodEnd.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24)) + 1,
+          },
+          {
+            name: 'Follicular',
+            color: PHASE_COLORS.Follicular,
+            startDate: follicularStart,
+            endDate: follicularEnd,
+            days: Math.round((follicularEnd.getTime() - follicularStart.getTime()) / (1000 * 60 * 60 * 24)) + 1,
+          },
+          {
+            name: 'Most Fertile',
+            color: PHASE_COLORS.MostFertile,
+            startDate: mostFertileStart,
+            endDate: mostFertileEnd,
+            days: Math.round((mostFertileEnd.getTime() - mostFertileStart.getTime()) / (1000 * 60 * 60 * 24)) + 1,
+          },
+          {
+            name: 'Ovulatory',
+            color: PHASE_COLORS.Ovulatory,
+            startDate: ovulationDate,
+            endDate: ovulationDate,
+            days: 1,
+          },
+          {
+            name: 'Luteal',
+            color: PHASE_COLORS.Luteal,
+            startDate: lutealStart,
+            endDate: lutealEnd,
+            days: Math.round((lutealEnd.getTime() - lutealStart.getTime()) / (1000 * 60 * 60 * 24)) + 1,
+          }
+        ];
 
-    // All phases are 100% progress in history
-    const phaseProgress = 1.0;
-    const { width } = Dimensions.get('window');
+        // All phases are 100% progress in history
+        const phaseProgress = 1.0;
+        const { width } = Dimensions.get('window');
 
-    phasesDisplay = (
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingLeft: 4, paddingRight: 4 }}
-      >
-        <View style={styles.phasesContainer}>
-          {phases.map((phase, index) => (
-            <View key={index} style={[
-              styles.phaseItem,
-              { width: 110, minWidth: 100, maxWidth: 130 }
-            ]}>
-              <View style={styles.phaseCircleContainer}>
-                <CircularProgress
-                  progress={phaseProgress}
-                  color={phase.color}
-                  size={70}
-                  strokeWidth={4}
-                />
-                <View style={styles.phaseTextContainer}>
-                  <Text style={styles.phaseDays}>{phase.days}</Text>
-                  <Text style={styles.phaseLabel}>days</Text>
+        phasesDisplay = (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingLeft: 4, paddingRight: 4 }}
+          >
+            <View style={styles.phasesContainer}>
+              {phases.map((phase, index) => (
+                <View key={index} style={[
+                  styles.phaseItem,
+                  { width: 110, minWidth: 100, maxWidth: 130 }
+                ]}>
+                  <View style={styles.phaseCircleContainer}>
+                    <CircularProgress
+                      progress={phaseProgress}
+                      color={phase.color}
+                      size={70}
+                      strokeWidth={4}
+                    />
+                    <View style={styles.phaseTextContainer}>
+                      <Text style={styles.phaseDays}>{phase.days}</Text>
+                      <Text style={styles.phaseLabel}>days</Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.phaseName, { color: phase.color, fontWeight: 'bold' }]}>
+                    {phase.name}
+                  </Text>
+                  <Text style={styles.phaseDates}>
+                    {format(phase.startDate, 'MMM d') === format(phase.endDate, 'MMM d')
+                      ? format(phase.startDate, 'MMM d')
+                      : `${format(phase.startDate, 'MMM d')} - ${format(phase.endDate, 'MMM d')}`}
+                  </Text>
                 </View>
-              </View>
-              <Text style={[styles.phaseName, { color: phase.color, fontWeight: 'bold' }]}>
-                {phase.name}
-              </Text>
-              <Text style={styles.phaseDates}>
-                {format(phase.startDate, 'MMM d') === format(phase.endDate, 'MMM d')
-                  ? format(phase.startDate, 'MMM d')
-                  : `${format(phase.startDate, 'MMM d')} - ${format(phase.endDate, 'MMM d')}`}
-              </Text>
+              ))}
             </View>
-          ))}
-        </View>
-      </ScrollView>
-    );
-  } catch (e) {
-    console.error("Error calculating phases for historical record:", e);
-    phasesDisplay = <Text style={styles.errorText}>Could not calculate phase data.</Text>;
-  }
-} else {
-  phasesDisplay = <Text style={styles.infoText}>Detailed phase data not available for this record (missing cycle/period length or start date).</Text>;
-}
+          </ScrollView>
+        );
+      } catch (e) {
+        console.error("Error calculating phases for historical record:", e);
+        phasesDisplay = <Text style={styles.errorText}>Could not calculate phase data.</Text>;
+      }
+    } else {
+      phasesDisplay = <Text style={styles.infoText}>Detailed phase data not available for this record (missing cycle/period length or start date).</Text>;
+    }
 
 
     return (
@@ -590,14 +621,18 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
             <Text style={styles.analyticsValue}>{cyclesTrackedUpToSelected}</Text>
             <Text style={styles.analyticsLabel}>Cycles Tracked</Text>
           </View>
-          <View style={styles.analyticsCard}>
-            <Text style={styles.analyticsValue}>{averageCycleLengthUpToSelected}</Text>
-            <Text style={styles.analyticsLabel}>Average Cycle for the month</Text>
-          </View>
-          <View style={styles.analyticsCard}>
-            <Text style={styles.analyticsValue}>{averagePeriodLengthUpToSelected}</Text>
-            <Text style={styles.analyticsLabel}>Average Period for the month</Text>
-          </View>
+        <View style={styles.analyticsCard}>
+          <Text style={styles.analyticsValue}>
+            {actualCycleLength}
+          </Text>
+          <Text style={styles.analyticsLabel}>Cycle Length (this month)</Text>
+        </View>
+        <View style={styles.analyticsCard}>
+          <Text style={styles.analyticsValue}>
+            {selectedRecord.periodLength || '-'}
+          </Text>
+          <Text style={styles.analyticsLabel}>Period Length (this month)</Text>
+        </View>
         </View>
         {phasesDisplay}
       </View>
@@ -654,6 +689,14 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
     }
     setIsLoading(false);
   };
+
+  // Find the most recent actual cycle length (from the two most recent entries with valid start dates)
+  let mostRecentActualCycleLength: number | null = null;
+  if (historyMonths.length > 1 && historyMonths[0].startDate && historyMonths[1].startDate) {
+    const mostRecentStart = new Date(historyMonths[0].startDate);
+    const nextMostRecentStart = new Date(historyMonths[1].startDate);
+    mostRecentActualCycleLength = Math.round((mostRecentStart.getTime() - nextMostRecentStart.getTime()) / (1000 * 60 * 60 * 24));
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -716,11 +759,14 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
               />
             </View>
             
+            
             {/* Analytics Section (Overall) */}
             {renderAnalytics()}
 
             {/* New: Historical Analysis for Selected Month */}
             {renderSelectedMonthHistoricalAnalysis()}
+
+             
             
             {/* Historical Cycles List */}
             <View style={styles.historyList}>
@@ -728,11 +774,44 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
               
               {historyMonths.length > 0 ? (
               historyMonths.map((item, index) => {
-                // Calculate predicted ovulation date for this month
+                // Get the monthly record for this month
+                const monthRecord = getMonthlyDataFromCache(item.year, item.month);
+
+                // Get this period's start date
+                const periodStart = item.startDate
+                  ? new Date(item.startDate)
+                  : (monthRecord?.periodStartDate ? new Date(monthRecord.periodStartDate) : null);
+
+                // Find the next cycle's start date (previous in the array, since sorted newest first)
+                const nextCycleStartStr = index > 0 ? historyMonths[index - 1]?.startDate : null;
+                const nextCycleStart = nextCycleStartStr ? new Date(nextCycleStartStr) : null;
+
+                // Calculate cycle length as days between this period start and next period start
+                let cycleLength = null;
+                if (index === 0 && mostRecentActualCycleLength) {
+                  // Most recent entry: use the most recent actual cycle length
+                  cycleLength = mostRecentActualCycleLength;
+                } else if (index === historyMonths.length - 1) {
+                  // Earliest entry: use default/user profile cycle length
+                  cycleLength = userProfile.cycleLength;
+                } else if (periodStart && nextCycleStart) {
+                  // All others: use days between this and next period start
+                  cycleLength = Math.round((nextCycleStart.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24));
+                } else if (monthRecord && typeof monthRecord.cycleLength === "number" && monthRecord.cycleLength > 0) {
+                  cycleLength = monthRecord.cycleLength;
+                } else {
+                  cycleLength = userProfile.cycleLength;
+                }
+
+                // Use actual period length if available
+                const periodLength =
+                  monthRecord && typeof monthRecord.periodLength === "number" && monthRecord.periodLength > 0
+                    ? monthRecord.periodLength
+                    : userProfile.periodLength;
+
+                // Predicted ovulation
                 let ovulationDateStr = "";
-                if (item.startDate && userProfile.cycleLength) {
-                  const periodStart = new Date(item.startDate);
-                  const cycleLength = userProfile.cycleLength;
+                if (periodStart && cycleLength) {
                   const ovulationDayIndex = cycleLength - 14;
                   const ovulationDate = new Date(periodStart.getTime() + (ovulationDayIndex) * 24 * 60 * 60 * 1000);
                   ovulationDateStr = `Predicted Ovulation: ${format(ovulationDate, 'MMM d')}`;
@@ -754,6 +833,13 @@ if (selectedRecord.periodStartDate && selectedRecord.periodLength && selectedRec
                           Period started: {formatDateToMonthDay(item.startDate)}
                         </Text>
                       )}
+
+                      <Text style={styles.periodDate}>
+                        Cycle Length: {cycleLength || '-'} days
+                      </Text>
+                      <Text style={styles.periodDate}>
+                        Period Length: {periodLength || '-'} days
+                      </Text>
 
                       {/* Predicted Ovulation */}
                       {ovulationDateStr && (
@@ -933,6 +1019,9 @@ phaseDates: {
     fontFamily: 'Poppins-Regular',
     color: '#777', // Lighter gray
     marginTop: 4,
+  },
+  periodDate: {
+    display: 'none'
   },
   emptyState: {
     alignItems: 'center',
