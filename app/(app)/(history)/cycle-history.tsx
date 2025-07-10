@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Dimensions, RefreshControl } from 'react-native';
 import { useUserProfile } from '@/context/profile_context';
+import type { UserProfile } from '@/context/profile_context';
 import { Calendar } from 'react-native-calendars';
 import { format, isSameMonth, isSameYear, parseISO, addDays, formatDate } from 'date-fns'; // Added addDays
 import { FontAwesome } from '@expo/vector-icons';
@@ -20,6 +21,44 @@ function getPrevMonth(year: number, month: number, offset: number) {
     newYear -= 1;
   }
   return { year: newYear, month: newMonth };
+}
+
+function getCycleLengthForMonth(
+  historyMonths: { year: number; month: number; startDate?: string }[],
+  index: number,
+  userProfile: UserProfile,
+  monthRecord: MonthlyPeriodRecord | undefined,
+  mostRecentActualCycleLength: number | null
+): number {
+  // Get this period's start date
+  const periodStart = historyMonths[index]?.startDate
+    ? new Date(historyMonths[index].startDate)
+    : (monthRecord?.periodStartDate ? new Date(monthRecord.periodStartDate) : null);
+
+  // Find the next cycle's start date (previous in the array, since sorted newest first)
+  const nextCycleStartStr = index > 0 ? historyMonths[index - 1]?.startDate : null;
+  const nextCycleStart = nextCycleStartStr ? new Date(nextCycleStartStr) : null;
+
+  let cycleLength: number;
+  if (periodStart && nextCycleStart) {
+    cycleLength = Math.round((nextCycleStart.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24));
+  } else if (index === historyMonths.length - 1) {
+    // Oldest entry: try to find a forward entry (i.e., an earlier period start)
+    const forwardCycleStartStr = historyMonths.length > 1 && historyMonths[index + 1]?.startDate ? historyMonths[index + 1].startDate : null;
+    const forwardCycleStart = forwardCycleStartStr ? new Date(forwardCycleStartStr) : null;
+    if (periodStart && forwardCycleStart) {
+      cycleLength = Math.round((forwardCycleStart.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24));
+    } else {
+      cycleLength = userProfile.cycleLength;
+    }
+  } else if (index === 0 && mostRecentActualCycleLength) {
+    cycleLength = mostRecentActualCycleLength;
+  } else if (monthRecord && typeof monthRecord.cycleLength === "number" && monthRecord.cycleLength > 0) {
+    cycleLength = monthRecord.cycleLength;
+  } else {
+    cycleLength = userProfile.cycleLength;
+  }
+  return cycleLength;
 }
 
 function getNextCycleStartDate(historyMonths: {year: number, month: number, startDate?: string}[], index: number): string | null {
@@ -60,6 +99,7 @@ const CycleHistoryScreen = () => {
     isLoadingHistoricalAnalysis, // New context state
     testContextProp // Added for debugging
   } = useUserProfile();
+
 
   useEffect(() => {
     console.log("CycleHistoryScreen: testContextProp from context:", testContextProp);
@@ -473,16 +513,28 @@ const CycleHistoryScreen = () => {
 
     // Calculate the correct cycle length for this month
     let actualCycleLength: string = '-';
-    if (selectedIndex === 0 && mostRecentActualCycleLength) {
-      // Most recent entry: use the most recent actual cycle length
-      actualCycleLength = mostRecentActualCycleLength.toString();
-    } else if (selectedIndex === historyMonths.length - 1) {
-      // Earliest entry: use default/user profile cycle length
-      actualCycleLength = userProfile.cycleLength ? userProfile.cycleLength.toString() : '-';
-    } else if (thisStart && nextStart) {
-      // All others: use days between this and next period start
+    const monthRecord = getMonthlyDataFromCache(selectedRecord.year, selectedRecord.month);
+    if (thisStart && nextStart) {
+      // Use counted days between this and next period start (always, if possible)
       actualCycleLength = Math.round((nextStart.getTime() - thisStart.getTime()) / (1000 * 60 * 60 * 24)).toString();
+    } else if (selectedIndex === historyMonths.length - 1) {
+      // Oldest entry: try to find a forward entry (i.e., an earlier period start)
+      const forwardCycleStartStr = historyMonths.length > 1 && historyMonths[selectedIndex + 1]?.startDate ? historyMonths[selectedIndex + 1].startDate : null;
+      const forwardCycleStart = forwardCycleStartStr ? new Date(forwardCycleStartStr) : null;
+      if (thisStart && forwardCycleStart) {
+        actualCycleLength = Math.round((forwardCycleStart.getTime() - thisStart.getTime()) / (1000 * 60 * 60 * 24)).toString();
+      } else {
+        actualCycleLength = userProfile.cycleLength ? userProfile.cycleLength.toString() : '-';
+      }
+    } else if (selectedIndex === 0 && mostRecentActualCycleLength) {
+      // Most recent entry: use the most recent actual cycle length (fallback)
+      actualCycleLength = mostRecentActualCycleLength.toString();
+    } else if (monthRecord && typeof monthRecord.cycleLength === "number" && monthRecord.cycleLength > 0) {
+      actualCycleLength = monthRecord.cycleLength.toString();
+    } else {
+      actualCycleLength = userProfile.cycleLength ? userProfile.cycleLength.toString() : '-';
     }
+
 
     // Then replace your phasesDisplay calculation with:
     // Inside renderSelectedMonthHistoricalAnalysis function where phasesDisplay is defined:
@@ -788,18 +840,23 @@ const CycleHistoryScreen = () => {
 
                 // Calculate cycle length as days between this period start and next period start
                 let cycleLength = null;
-                if (index === 0 && mostRecentActualCycleLength) {
-                  // Most recent entry: use the most recent actual cycle length
-                  cycleLength = mostRecentActualCycleLength;
-                } else if (index === historyMonths.length - 1) {
-                  // Earliest entry: use default/user profile cycle length
-                  cycleLength = userProfile.cycleLength;
-                } else if (periodStart && nextCycleStart) {
-                  // All others: use days between this and next period start
+                if (periodStart && nextCycleStart) {
+                  // Use counted days between this and next period start (always, if possible)
                   cycleLength = Math.round((nextCycleStart.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24));
+                } else if (index === historyMonths.length - 1) {
+                  // Oldest entry: try to find a forward entry (i.e., an earlier period start)
+                  const forwardCycleStartStr = historyMonths.length > 1 && historyMonths[historyMonths.length - 2]?.startDate ? historyMonths[historyMonths.length - 2].startDate : null;
+                  const forwardCycleStartStr2 = historyMonths.length > 2 && historyMonths[historyMonths.length - 2]?.startDate ? historyMonths[historyMonths.length - 2].startDate : null;
+                  const forwardCycleStart = forwardCycleStartStr ? new Date(forwardCycleStartStr) : null;
+                  console.log("forwardCycleStartStr", forwardCycleStartStr, forwardCycleStart);
+                  cycleLength = periodStart && forwardCycleStart && Math.round((forwardCycleStart.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24));
+                } else if (index === 0 && mostRecentActualCycleLength) {
+                  // Most recent entry: use the most recent actual cycle length (fallback)
+                  cycleLength = mostRecentActualCycleLength;
                 } else if (monthRecord && typeof monthRecord.cycleLength === "number" && monthRecord.cycleLength > 0) {
                   cycleLength = monthRecord.cycleLength;
                 } else {
+                  // Only use default if there is no next entry and no other info
                   cycleLength = userProfile.cycleLength;
                 }
 
