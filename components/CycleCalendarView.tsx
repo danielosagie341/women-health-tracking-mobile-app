@@ -37,8 +37,7 @@ interface CalendarDay {
 
 // Constants for calendar rendering
 const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
+  'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'
 ];
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -315,15 +314,6 @@ const predictiveFertilityDates = useMemo(() => {
   useEffect(() => {
     const viewingYear = currentDate.getFullYear();
     const viewingMonth = currentDate.getMonth() + 1;
-    
-    if (isHistoricalMonth(currentDate)) {
-      loadMonthlyData(viewingYear, viewingMonth);
-    }
-  }, [currentDate.getMonth(), currentDate.getFullYear(), isHistoricalMonth, loadMonthlyData, cacheVersion]);
-
-  useEffect(() => {
-    const viewingYear = currentDate.getFullYear();
-    const viewingMonth = currentDate.getMonth() + 1;
 
     // Always load the currently viewed month if it's historical
     if (isHistoricalMonth(currentDate)) {
@@ -501,7 +491,13 @@ const predictiveFertilityDates = useMemo(() => {
           typeof record.isPeriodDay === 'object' ?
             (record.isPeriodDay as any)?.isPeriodDay === true :
             String(record.isPeriodDay) === "true";
-        
+
+        if (isPeriod || record.isManualEntry) {
+          const recordDate = new Date(record.date);
+          const formattedDate = formatDateToLocalYMD(recordDate);
+          result.historical.push(formattedDate);
+        }
+
         if (isViewingCurrentMonth ? isPeriod || record.isManualEntry : isPeriod) {
           const recordDate = new Date(record.date);
           const formattedDate = formatDateToLocalYMD(recordDate);
@@ -528,6 +524,33 @@ const predictiveFertilityDates = useMemo(() => {
   const historicalPeriodDates = periodDatesData.historical;
  
   const allPeriodDates = [...historicalPeriodDates, ...predictivePeriodDates];
+
+
+  const generateMarkedDates = useCallback(() => {
+    const marked: Record<string, any> = {};
+    const year = currentDate.getFullYear();
+    const month = currentDate.getMonth() + 1; // 1-based
+
+    // Get monthly data for selected month
+    const monthData = getMonthlyDataFromCache(year, month);
+
+    if (monthData && monthData.dailyRecords) {
+      monthData.dailyRecords.forEach(record => {
+        if (record.isPeriodDay === true) {
+          const dateStr = record.date.split('T')[0];
+          marked[dateStr] = {
+            selected: true,
+            selectedColor: '#9976A7',
+            marked: true,
+            dotColor: '#9976A7'
+          };
+        }
+      });
+    }
+
+    return marked;
+  }, [currentDate, getMonthlyDataFromCache]);
+
 
   // Calculate fertility windows
   useEffect(() => {
@@ -782,13 +805,23 @@ const predictiveFertilityDates = useMemo(() => {
     const prevMonth = new Date(currentDate);
     prevMonth.setMonth(prevMonth.getMonth() - 1);
     setCurrentDate(prevMonth);
-  }, [currentDate]);
+    setSelectedMonth(prevMonth); // <-- Add this line
+  }, [currentDate, setSelectedMonth]);
 
   const goToNextMonth = useCallback(() => {
     const nextMonth = new Date(currentDate);
     nextMonth.setMonth(nextMonth.getMonth() + 1);
     setCurrentDate(nextMonth);
-  }, [currentDate]);
+    setSelectedMonth(nextMonth); // <-- Add this line
+  }, [currentDate, setSelectedMonth]);
+
+  const handleMonthSelect = useCallback((monthIndex: number) => {
+    const newDate = new Date(selectedYear, monthIndex, 1);
+    setCurrentDate(newDate);
+    setSelectedMonth(newDate); // <-- Add this line
+    setViewMode('month');
+  }, [selectedYear, setSelectedMonth]);
+
 
   const goToPreviousYear = useCallback(() => {
     setSelectedYear(selectedYear - 1);
@@ -796,12 +829,6 @@ const predictiveFertilityDates = useMemo(() => {
 
   const goToNextYear = useCallback(() => {
     setSelectedYear(selectedYear + 1);
-  }, [selectedYear]);
-
-  const handleMonthSelect = useCallback((monthIndex: number) => {
-    const newDate = new Date(selectedYear, monthIndex, 1);
-    setCurrentDate(newDate);
-    setViewMode('month');
   }, [selectedYear]);
 
   
@@ -1009,12 +1036,16 @@ const predictiveFertilityDates = useMemo(() => {
             </Text>
           </View>
         )}
+
+        <View style={[styles.legendInfo, { backgroundColor: '#f8f4ff', borderRadius: 8, padding: 10, marginTop: 12, shadowColor: '#9976A7', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 4, elevation: 2 }]}> 
+            <Text style={[styles.legendSubtext, { color: '#6c4f8d', fontWeight: '600', fontSize: 13, letterSpacing: 0.2, textAlign: 'center' }]}>
+                  <FontAwesome name="sticky-note" size={13} color="#9976A7" /> NOTE: users must always log monthly period
+            </Text>
+          </View>
       </View>
     </View>
   );
 };
-
-// You can move these logs inside the component, after predictivePeriodDates is defined, for debugging:
 
 const styles = StyleSheet.create({
   container: {

@@ -25,8 +25,6 @@ import { groupPeriodDaysIntoCycles } from '@/utils/period-length-calculator';
 import { useCurrentCycleDetails } from '@/hooks/useCurrentCycleDetails';
 
 
-
-
 const HomePage = () => {
   const currentDate = new Date().toLocaleString("en-US", {
     month: "long",
@@ -50,38 +48,219 @@ const HomePage = () => {
     getMonthlyDataFromCache, // Needed for calculateActualPeriodLength
     saveDeclinedPeriodDay,
     saveDailyCycleData,
+    getMonthlyData,
     isDateDeclined,
+    loadMonthlyData,
   } = useUserProfile();
   const { user } = useAuth();
 
+  const initialDataLoadedRef = useRef(false);
 
+    // State for async period data
+    const [periodData, setPeriodData] = useState<{
+      isActive: boolean;
+      dayNumber: number;
+      daysUntilNext: number;
+      isLoading: boolean;
+    }>({
+      isActive: false,
+      dayNumber: 1,
+      daysUntilNext: 0,
+      isLoading: true
+    });
+  
+    // Helper to get the current and previous monthly records
+    const [cycleDetails, setCycleDetails] = useState<{
+      cycleLength: number | null;
+      periodLength: number | null;
+      lastPeriodStart: string | null;
+      nextPeriodDate: string | null;
+    }>({
+      cycleLength: null,
+      periodLength: null, 
+      lastPeriodStart: null,
+      nextPeriodDate: null,
+    });
 
-let allPeriodDays: Date[] = [];
-if (typeof monthlyDataCache === "object" && monthlyDataCache.size > 0) {
-  allPeriodDays = Array.from(monthlyDataCache.values())
-    .flatMap((month: any) => (month && month.dailyRecords ? month.dailyRecords : []))
-    .filter((r: any) => r.isPeriodDay)
-    .map((r: any) => new Date(r.date));
-}
-const cycles = groupPeriodDaysIntoCycles(allPeriodDays);
-const lastCycle = cycles.length > 0 ? cycles[cycles.length - 1] : null;
-const prevCycle = cycles.length > 1 ? cycles[cycles.length - 2] : null;
+    // State for real cycle data from PeriodCalculationService
+    const [currentCycleStatus, setCurrentCycleStatus] = useState({
+      isOnPeriod: false,
+      cycleDay: 1,
+      phase: 'Unknown' as string,
+      daysUntilNextPeriod: 0,
+      fertilityStatus: 'Low' as 'Low' | 'High' | 'Peak',
+      confidence: 'low' as 'low' | 'medium' | 'high'
+    });
+    
+  
+    // Load real cycle data from PeriodCalculationService
+    const loadPeriodData = useCallback(async () => {
+      if (!userProfile._id) {
+        setPeriodData({
+          isActive: false,
+          dayNumber: 1,
+          daysUntilNext: 0,
+          isLoading: false // Ensure loading state is cleared if no user ID
+        });
+        return;
+      }
+      
+      try {
+        setPeriodData(prev => ({ ...prev, isLoading: true }));
+        
+        console.log("🔄 Loading real cycle data from PeriodCalculationService...");
+        
+        // Get current cycle status
+        const cycleStatus = await PeriodCalculationService.getCurrentCycleStatus(userProfile._id);
+        setCurrentCycleStatus(cycleStatus);
+        
+        // Update period data state with real cycle information
+        setPeriodData({
+          isActive: cycleStatus.isOnPeriod,
+          dayNumber: cycleStatus.cycleDay,
+          daysUntilNext: cycleStatus.daysUntilNextPeriod,
+          isLoading: false
+        });
+        
+        console.log("✅ Cycle data loaded successfully:", {
+          phase: cycleStatus.phase,
+          cycleDay: cycleStatus.cycleDay,
+          isOnPeriod: cycleStatus.isOnPeriod,
+          confidence: cycleStatus.confidence
+        });
+        
+      } catch (error) {
+        console.error("❌ Error loading cycle data:", error);
+        setPeriodData({
+          isActive: false,
+          dayNumber: 1,
+          daysUntilNext: 0,
+          isLoading: false
+        });
+      }
+    }, [userProfile._id]);
+  
+    
+      const fetchCycleDetails = async () => {
+        try {
+          const today = new Date();
+          const year = today.getFullYear();
+          const month = today.getMonth() + 1;
+  
+          // Get current and previous monthly records
+          const currentRecord = await getMonthlyData(year, month);
+          let prevMonth = month - 1;
+          let prevYear = year;
+          if (prevMonth === 0) {
+            prevMonth = 12;
+            prevYear = year - 1;
+          }
+          const prevRecord = await getMonthlyData(prevYear, prevMonth);
+  
+          // Find the most recent period start in the current record
+          let lastPeriodStart = currentRecord?.periodStartDate || currentRecord?.actualPeriodStartDate || null;
+          // Find the previous period start in the previous record
+          let prevPeriodStart = prevRecord?.periodStartDate || prevRecord?.actualPeriodStartDate || null;
+    
+          // Calculate cycle length (days between period starts)
+          let cycleLength = null;
+          if (lastPeriodStart && prevPeriodStart) {
+            const lastDate = new Date(lastPeriodStart);
+            const prevDate = new Date(prevPeriodStart);
+            cycleLength = Math.abs(Math.round((lastDate.getTime() - prevDate.getTime()) / (1000 * 60 * 60 * 24)));
+          }
+  
+          // Calculate period length (days between period start and end)
+          let periodLength = null;
+          if (currentRecord?.periodStartDate && currentRecord?.periodEndDate) {
+            const start = new Date(currentRecord.periodStartDate);
+            const end = new Date(currentRecord.periodEndDate);
+            periodLength = Math.abs(Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))) + 1;
+          } else if (currentRecord?.periodLength) {
+            periodLength = currentRecord.periodLength;
+          }
+    
+          // Next predicted period
+          let nextPeriodDate = null;
+          if (lastPeriodStart && cycleLength) {
+            const nextDate = new Date(lastPeriodStart);
+            nextDate.setDate(nextDate.getDate() + cycleLength);
+            nextPeriodDate = nextDate.toISOString().split('T')[0];
+          }
+  
+          setCycleDetails({
+            cycleLength,
+            periodLength,
+            lastPeriodStart,
+            nextPeriodDate,
+          });
+        } catch (error) {
+          setCycleDetails({
+            cycleLength: null,
+            periodLength: null,
+            lastPeriodStart: null,
+            nextPeriodDate: null,
+          });
+        }
+      };
 
-const periodLength = lastCycle ? lastCycle.length : userProfile.periodLength || 5;
-const cycleLength = (lastCycle && prevCycle)
-  ? Math.round((lastCycle.startDate.getTime() - prevCycle.startDate.getTime()) / (1000 * 60 * 60 * 24))
-  : userProfile.cycleLength || 28;
-const lastPeriodStart = lastCycle ? lastCycle.startDate : (userProfile.startDate ? new Date(userProfile.startDate) : null);
-const nextPeriodDate = lastPeriodStart && cycleLength
-  ? new Date(new Date(lastPeriodStart).getTime() + cycleLength * 24 * 60 * 60 * 1000)
-  : null;
+  useEffect(() => {
+  const initLoad = async () => {
+    if (
+      user?._id &&
+      typeof loadCycleData === 'function' &&
+      typeof loadNotifications === 'function' &&
+      typeof loadMonthlyData === 'function' &&
+      typeof loadPeriodData === 'function' &&
+      typeof fetchCycleDetails === 'function' &&
+      !initialDataLoadedRef.current
+    ) {
+      initialDataLoadedRef.current = true;
+      try {
+        const today = new Date();
+        const currentYear = today.getFullYear();
+        const currentMonth = today.getMonth() + 1;
+        await Promise.all([
+          loadCycleData(),
+          loadNotifications(),
+          loadMonthlyData(currentYear, currentMonth),
+          loadPeriodData(),
+          fetchCycleDetails()
+        ]);
+      } catch (error) {
+        console.error("🏠 HOME: Error during initial data load (context):", error);
+      }
+    }
+  };
+  initLoad();
+}, [user?._id, loadCycleData, loadNotifications, loadMonthlyData, loadPeriodData, fetchCycleDetails]);
+
+  let allPeriodDays: Date[] = [];
+  if (typeof monthlyDataCache === "object" && monthlyDataCache.size > 0) {
+    allPeriodDays = Array.from(monthlyDataCache.values())
+      .flatMap((month: any) => (month && month.dailyRecords ? month.dailyRecords : []))
+      .filter((r: any) => r.isPeriodDay)
+      .map((r: any) => new Date(r.date));
+  }
+  const cycles = groupPeriodDaysIntoCycles(allPeriodDays);
+  const lastCycle = cycles.length > 0 ? cycles[cycles.length - 1] : null;
+  const prevCycle = cycles.length > 1 ? cycles[cycles.length - 2] : null;
+
+  const periodLength = lastCycle ? lastCycle.length : userProfile.periodLength || 5;
+  const cycleLength = (lastCycle && prevCycle)
+    ? Math.round((lastCycle.startDate.getTime() - prevCycle.startDate.getTime()) / (1000 * 60 * 60 * 24))
+    : userProfile.cycleLength || 28;
+  const lastPeriodStart = lastCycle ? lastCycle.startDate : (userProfile.startDate ? new Date(userProfile.startDate) : null);
+  const nextPeriodDate = lastPeriodStart && cycleLength
+    ? new Date(new Date(lastPeriodStart).getTime() + cycleLength * 24 * 60 * 60 * 1000)
+    : null;
 
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [showConfirmationModal, setShowConfirmationModal] = useState(false);
   type OverdueDay = {date: string, confirmed: boolean};
   const [overdueDaysQueue, setOverdueDaysQueue] = useState<OverdueDay[]>([]);
   const [currentOverdueDay, setCurrentOverdueDay] = useState<OverdueDay | null>(null);
-  const initialDataLoadedRef = useRef(false); 
+  
 
   // State for data from PeriodCalculationService
   const [currentCycleStatusFromService, setCurrentCycleStatusFromService] = useState<CurrentCycleStatus | null>(null);

@@ -187,24 +187,19 @@ const CycleHistoryScreen = () => {
     }
   }, [selectedDate, monthlyDataCache, isLoading]); // Add isLoading to dependencies
 
-    // Generate history months based on cache data
+  // Generate history months based on cache data
   const generateHistoryMonths = () => {
-    // Get unique months from cache
     const months: {year: number, month: number, startDate?: string}[] = [];
     const uniqueMonths = new Set<string>();
-    
-    // Extract all months from cache that have period data using enhanced period detection
+
     Array.from(monthlyDataCache.entries()).forEach(([key, data]) => {
-      if (data && data.year && data.month && 
-          Array.isArray(data.dailyRecords) && 
-          data.dailyRecords.some(record => 
-            record.isPeriodDay === true || 
-            (record as any).actualIsPeriodDay === true || 
-            (record as any).storedIsPeriodDay === true ||
-            (record as any).period_day === true ||
-            (record as any).periodDay === true
-          )) {
-        
+      if (
+        data &&
+        data.year &&
+        data.month &&
+        Array.isArray(data.dailyRecords) &&
+        data.dailyRecords.some(record => record.isPeriodDay === true || record.isManualEntry === true)
+      ) {
         const monthKey = `${data.year}-${data.month}`;
         if (!uniqueMonths.has(monthKey) && isHistoricalMonth(new Date(data.year, data.month-1, 1))) {
           uniqueMonths.add(monthKey);
@@ -216,29 +211,13 @@ const CycleHistoryScreen = () => {
         }
       }
     });
-    
+
     // Sort months chronologically (newest first)
     months.sort((a, b) => {
       if (a.year !== b.year) return b.year - a.year;
       return b.month - a.month;
     });
-    
-    console.log("🔍 DEBUG: Generated history months:", {
-      count: months.length,
-      months: months.map(m => `${m.year}-${m.month}`)
-    });
-    
-    // If there are 0 months found, also log the cache for debugging
-    if (months.length === 0) {
-      console.log("⚠️ No history months found! Cache data:", 
-        Array.from(monthlyDataCache.entries()).map(([key, data]) => ({
-          key,
-          dailyRecordCount: data?.dailyRecords?.length || 0,
-          hasPeriodData: data?.dailyRecords?.some(r => r.isPeriodDay) || false
-        }))
-      );
-    }
-    
+
     setHistoryMonths(months);
   };
 

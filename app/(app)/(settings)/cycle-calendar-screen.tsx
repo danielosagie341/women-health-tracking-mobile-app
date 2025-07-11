@@ -7,10 +7,12 @@ import {
   StyleSheet,
   Alert,
   ActivityIndicator,
-  TouchableOpacity
+  TouchableOpacity,
+  RefreshControl
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { FontAwesome5 } from '@expo/vector-icons';
+import { FontAwesome } from '@expo/vector-icons';
 import BackButton from '@/components/BackButton';
 import { useUserProfile } from '@/context/profile_context';
 import { calculateCyclePhases, calculateTotalCycleDays } from '@/utils/cycle-phases';
@@ -29,12 +31,13 @@ const CycleCalendarScreen = () => {
     monthlyData,
     selectedMonth,
     isHistoricalMonth,
-      monthlyDataCache,
+    monthlyDataCache,
     getMonthlyDataFromCache,
     cacheVersion,
     getHistoricalCycleData,
     currentCycleDetails,
     getMonthlyData,
+    loadMonthlyData
   } = useUserProfile();
 
   const router = useRouter();
@@ -125,8 +128,7 @@ const CycleCalendarScreen = () => {
     }
   }, [userProfile._id]);
 
-
-   useEffect(() => {
+  
     const fetchCycleDetails = async () => {
       try {
         const today = new Date();
@@ -190,6 +192,9 @@ const CycleCalendarScreen = () => {
       }
     };
 
+
+
+  useEffect(() => {
     fetchCycleDetails();
   }, [cacheVersion, userProfile._id]);
 
@@ -306,150 +311,210 @@ const CycleCalendarScreen = () => {
   const useServiceData = !periodData.isLoading;
 
 
-  
-// ...existing code...
-let allPeriodDays: Date[] = [];
-if (typeof monthlyDataCache === "object" && monthlyDataCache.size > 0) {
-  allPeriodDays = Array.from(monthlyDataCache.values())
-    .flatMap((month: any) => (month && month.dailyRecords ? month.dailyRecords : []))
-    .filter((r: any) => r.isPeriodDay)
-    .map((r: any) => new Date(r.date));
-}
-const cycles = groupPeriodDaysIntoCycles(allPeriodDays);
-const lastCycle = cycles.length > 0 ? cycles[cycles.length - 1] : null;
-const prevCycle = cycles.length > 1 ? cycles[cycles.length - 2] : null;
+    
+  let allPeriodDays: Date[] = [];
+  if (typeof monthlyDataCache === "object" && monthlyDataCache.size > 0) {
+    allPeriodDays = Array.from(monthlyDataCache.values())
+      .flatMap((month: any) => (month && month.dailyRecords ? month.dailyRecords : []))
+      .filter((r: any) => r.isPeriodDay)
+      .map((r: any) => new Date(r.date));
+  }
+  const cycles = groupPeriodDaysIntoCycles(allPeriodDays);
+  const lastCycle = cycles.length > 0 ? cycles[cycles.length - 1] : null;
+  const prevCycle = cycles.length > 1 ? cycles[cycles.length - 2] : null;
 
-const periodLength = lastCycle ? lastCycle.length : userProfile.periodLength || 5;
-const cycleLength = (lastCycle && prevCycle)
-  ? Math.round((lastCycle.startDate.getTime() - prevCycle.startDate.getTime()) / (1000 * 60 * 60 * 24))
-  : userProfile.cycleLength || 28;
-const lastPeriodStart = lastCycle ? lastCycle.startDate : (userProfile.startDate ? new Date(userProfile.startDate) : null);
-// ...existing code...
+  const periodLength = lastCycle ? lastCycle.length : userProfile.periodLength || 5;
+  const cycleLength = (lastCycle && prevCycle)
+    ? Math.round((lastCycle.startDate.getTime() - prevCycle.startDate.getTime()) / (1000 * 60 * 60 * 24))
+    : userProfile.cycleLength || 28;
+  const lastPeriodStart = lastCycle ? lastCycle.startDate : (userProfile.startDate ? new Date(userProfile.startDate) : null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+
+  const viewingDate = selectedMonth || new Date();
+  const viewingYear = viewingDate.getFullYear();
+  const viewingMonth = viewingDate.getMonth() + 1;
+
+  console.log("dates", { "viewingYear": viewingYear, "viewingMonth": viewingMonth, "lastCycle": lastCycle });
+  console.log("selectedMonth", selectedMonth);
+
+
+  function isViewingLatestCycleMonth(viewingYear: number, viewingMonth: number, lastCycle: any): boolean {
+    if (!lastCycle || !lastCycle.startDate) return false;
+    const cycleDate = new Date(lastCycle.startDate);
+    return (
+      cycleDate.getFullYear() === viewingYear &&
+      cycleDate.getMonth() + 1 === viewingMonth
+    );
+  }
+
+  const handleManualRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      // Reload current and previous months (customize as needed)
+      const today = new Date();
+      const currentYear = today.getFullYear();
+      const currentMonth = today.getMonth() + 1;
+      await loadMonthlyData(currentYear, currentMonth);
+      for (let i = 1; i <= 2; i++) {
+        const prevDate = new Date(currentYear, currentMonth - 1 - i, 1);
+        const prevMonthNum = prevDate.getMonth() + 1;
+        const prevYearNum = prevDate.getFullYear();
+        await loadMonthlyData(prevYearNum, prevMonthNum);
+      }
+      // Optionally reload cycle details and period data
+      await loadPeriodData();
+      await fetchCycleDetails();
+    } catch (error) {
+      console.error("Manual refresh failed:", error);
+    }
+    setIsRefreshing(false);
+  };
+
+
+
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar style="dark" />
-      
-      <View style={styles.header}>
-        <BackButton />
-        <Text style={styles.headerTitle}>Cycle Calendar</Text>
-        <View style={styles.placeholder} />
-      </View>
+    <ScrollView
+    style={styles.content}
+    showsVerticalScrollIndicator={false}
+    refreshControl={
+    <RefreshControl
+      refreshing={isRefreshing}
+      onRefresh={handleManualRefresh}
+      colors={["#9976A7"]}
+      tintColor="#9976A7"
+    />
+    }
+    >
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <SafeAreaView style={styles.container}>
+        <StatusBar style="dark" />
         
-        {/* Summary Section */}
-        <View style={styles.summaryContainer}>
-          <View style={styles.summaryInner}>
-            <FontAwesome5 name="calendar-alt" size={24} color="#9976A7" />
-            
-            {periodData.isLoading ? (
-              <View style={styles.loadingContainer}>
-                <ActivityIndicator size="small" color="#9976A7" />
-                <Text style={styles.summaryText}>Loading period data...</Text>
-              </View>
-            ) : periodData.isActive ? (
-              <Text style={styles.summaryText}>
-                <Text style={styles.highlight}>Period active: </Text>
-                Day {periodData.dayNumber} of {userProfile.periodLength}
-              </Text>
-            ) : isPredictionsEnabled ? (
-              <Text style={styles.summaryText}>
-                <Text style={styles.highlight}>Next period: </Text>
-                {displayData.nextPeriodDate ? formatDateToMonthDay(new Date(new Date(lastPeriodStart).getTime() + cycleLength * 24 * 60 * 60 * 1000)) : 'N/A'}
-              </Text>
-            ) : (
-              <Text style={styles.summaryText}>
-                <Text style={styles.highlight}>Cycle tracking: </Text>
-                Day {periodData.dayNumber} - Predictions disabled
-              </Text>
-            )}
-          </View>
+        <View style={styles.header}>
+          <BackButton />
+          <Text style={styles.headerTitle}>Cycle Calendar</Text>
+          <TouchableOpacity onPress={handleManualRefresh} style={{ padding: 8 }} accessibilityLabel="Refresh">
+            <FontAwesome name="refresh" size={22} color="#9976A7" />
+          </TouchableOpacity>
         </View>
-        
-        {/* Calendar Section - Comparison View */}
-        <View style={styles.calendarContainer}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={styles.sectionTitle}>Your Cycle Calendar</Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <TouchableOpacity onPress={() => router.push('/(app)/(settings)/edit-dates')} style={styles.actionButton}>
-                <Text style={styles.actionButtonText}>Edit Period</Text>
-              </TouchableOpacity>
+
+        <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+          
+          {/* Summary Section */}
+          <View style={styles.summaryContainer}>
+            <View style={styles.summaryInner}>
+              <FontAwesome5 name="calendar-alt" size={24} color="#9976A7" />
+              
+              {periodData.isLoading ? (
+                <View style={styles.loadingContainer}>
+                  <ActivityIndicator size="small" color="#9976A7" />
+                  <Text style={styles.summaryText}>Loading period data...</Text>
+                </View>
+              ) : periodData.isActive ? (
+                <Text style={styles.summaryText}>
+                  <Text style={styles.highlight}>Period active: </Text>
+                  Day {periodData.dayNumber} of {userProfile.periodLength}
+                </Text>
+              ) : isPredictionsEnabled ? (
+                <Text style={styles.summaryText}>
+                  <Text style={styles.highlight}>Next period: </Text>
+                  {displayData.nextPeriodDate ? formatDateToMonthDay(new Date(new Date(lastPeriodStart).getTime() + cycleLength * 24 * 60 * 60 * 1000)) : 'N/A'}
+                </Text>
+              ) : (
+                <Text style={styles.summaryText}>
+                  <Text style={styles.highlight}>Cycle tracking: </Text>
+                  Day {periodData.dayNumber} - Predictions disabled
+                </Text>
+              )}
             </View>
           </View>
-          <Text style={styles.sectionDescription}>
-            📊 Track your periods, fertility windows and cycle patterns
-          </Text>
           
-          {/* Real Data Calendar */}
-          <View style={styles.calendarComparisonContainer}>
-            <View style={styles.calendarColumn}>
-              <View style={styles.calendarWrapper}>
-                <CycleCalendarView 
-                  initialViewMode="month"
-                  onDatePress={handleDatePress}
-                />
+          {/* Calendar Section - Comparison View */}
+          <View style={styles.calendarContainer}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={styles.sectionTitle}>Your Cycle Calendar</Text>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <TouchableOpacity onPress={() => router.push('/(app)/(settings)/edit-dates')} style={styles.actionButton}>
+                  <Text style={styles.actionButtonText}>Edit Period</Text>
+                </TouchableOpacity>
               </View>
             </View>
-          </View>
-          
-          {/* Data source indicator */}
-          <View style={{ alignItems: 'center', marginTop: 12 }}>
-            <Text style={{ fontSize: 12, color: '#666', fontStyle: 'italic' }}>
-              📊 {(() => {
-                const currentDate = new Date();
-                const currentYear = currentDate.getFullYear();
-                const currentMonth = currentDate.getMonth() + 1;
-                const monthlyData = getMonthlyDataFromCache(currentYear, currentMonth);
-                return monthlyData ? 'Real-time calculations from tracked data' : 'Based on your profile settings';
-              })()}
+            <Text style={styles.sectionDescription}>
+              📊 Track your periods, fertility windows and cycle patterns
             </Text>
+            
+            {/* Real Data Calendar */}
+            <View style={styles.calendarComparisonContainer}>
+              <View style={styles.calendarColumn}>
+                <View style={styles.calendarWrapper}>
+                  <CycleCalendarView 
+                    initialViewMode="month"
+                    onDatePress={handleDatePress}
+                  />
+                </View>
+              </View>
+            </View>
+            
+            {/* Data source indicator */}
+            <View style={{ alignItems: 'center', marginTop: 12 }}>
+              <Text style={{ fontSize: 12, color: '#666', fontStyle: 'italic' }}>
+                📊 {(() => {
+                  const currentDate = new Date();
+                  const currentYear = currentDate.getFullYear();
+                  const currentMonth = currentDate.getMonth() + 1;
+                  const monthlyData = getMonthlyDataFromCache(currentYear, currentMonth);
+                  return monthlyData ? 'Real-time calculations from tracked data' : 'Based on your profile settings';
+                })()}
+              </Text>
+            </View>
           </View>
-        </View>
 
 
+    
+          {isViewingLatestCycleMonth(viewingYear, viewingMonth, lastCycle) && <CyclePhasesView />}
 
-        <CyclePhasesView />
-        
-        {/* Cycle Details */}
-        <View style={styles.detailsContainer}>
-  <Text style={styles.detailsTitle}>
-    Your Cycle Details
-  </Text>
-  <View style={styles.detailsRow}>
-    <View style={styles.detailsItem}>
-      <Text style={styles.detailsLabel}>Cycle Length:</Text>
-      <Text style={styles.detailsValue}>
-        {cycleLength ? `${cycleLength} days` : 'N/A'}
-      </Text>
-    </View>
-    <View style={styles.detailsItem}>
-      <Text style={styles.detailsLabel}>Period Length:</Text>
-      <Text style={styles.detailsValue}>
-        {periodLength ? `${periodLength} days` : 'N/A'}
-      </Text>
-    </View>
-  </View>
-  <View style={styles.detailsRow}>
-    <View style={styles.detailsItem}>
-      <Text style={styles.detailsLabel}>Last Period:</Text>
-      <Text style={styles.detailsValue}>
-        {lastPeriodStart
-          ? formatDateToMonthDay(lastPeriodStart)
-          : 'N/A'}
-      </Text>
-    </View>
-    <View style={styles.detailsItem}>
-      <Text style={styles.detailsLabel}>Next Period (Predicted):</Text>
-      <Text style={styles.detailsValue}>
-        {lastPeriodStart && cycleLength
-          ? formatDateToMonthDay(new Date(new Date(lastPeriodStart).getTime() + cycleLength * 24 * 60 * 60 * 1000))
-          : 'N/A'}
-      </Text>
-    </View>
-  </View>
-</View>
-      </ScrollView>
-    </SafeAreaView>
+
+          {/* Cycle Details */}
+          <View style={styles.detailsContainer}>
+            <Text style={styles.detailsTitle}>
+            Your Cycle Details
+            </Text>
+            <View style={styles.detailsRow}>
+            <View style={styles.detailsItem}>
+              <Text style={styles.detailsLabel}>Cycle Length:</Text>
+              <Text style={styles.detailsValue}>
+                {cycleLength ? `${cycleLength} days` : 'N/A'}
+              </Text>
+            </View>
+            <View style={styles.detailsItem}>
+              <Text style={styles.detailsLabel}>Period Length:</Text>
+              <Text style={styles.detailsValue}>
+                {periodLength ? `${periodLength} days` : 'N/A'}
+              </Text>
+            </View>
+            </View>
+            <View style={styles.detailsRow}>
+            <View style={styles.detailsItem}>
+              <Text style={styles.detailsLabel}>Last Period:</Text>
+              <Text style={styles.detailsValue}>
+                {lastPeriodStart
+                  ? formatDateToMonthDay(lastPeriodStart)
+                  : 'N/A'}
+              </Text>
+            </View>
+            <View style={styles.detailsItem}>
+              <Text style={styles.detailsLabel}>Next Period (Predicted):</Text>
+              <Text style={styles.detailsValue}>
+                {lastPeriodStart && cycleLength
+                  ? formatDateToMonthDay(new Date(new Date(lastPeriodStart).getTime() + cycleLength * 24 * 60 * 60 * 1000))
+                  : 'N/A'}
+              </Text>
+            </View>
+            </View>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    </ScrollView>
   );
 };
 
@@ -478,7 +543,7 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    paddingHorizontal: 20,
+    paddingHorizontal: 10,
   },
   statusCard: {
     backgroundColor: '#f8f4ff',
